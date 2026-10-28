@@ -1,0 +1,44 @@
+# Python bytecode, packaging, and build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+/build/
+/dist/
+
+# Virtual environments and tool caches
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Local configuration, credentials, and logs
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+
+# Analysis outputs and full input datasets; retain the reproducible example
+/results/
+.clonodefs-*/
+/data/*
+!/data/example_airr.tsv
+
+# OS and editor metadata
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
