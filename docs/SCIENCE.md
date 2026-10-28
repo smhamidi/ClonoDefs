@@ -1,0 +1,49 @@
+# Scientific definitions and decisions
+
+## Source hierarchy
+
+`Email_1.md` gives the research direction and the short description of clones, clonotypes, and roots. `Email_2.md` requests five named presets. `CLONOTYPE_FORMULAS.md` gives their formulas; its numeric levels 7/6/5/2/3 are mapped here to the requested names L1/L2/L3/L4/L5. The ViCLoD, B-DIVE Starter, and ClonoDefs v0 codebases show historical behavior but are not treated as new biological specifications. Sub-clonotype and meta-clonotype from the formulas document are outside the requested initial scope.
+
+## Clone assignment
+
+The stated default clone criterion is shared V family, shared J family, and at least 0.70 CDR3 AA similarity. Clones are assigned first; all five clonotype presets operate *within* those assignments. The V/J level and threshold are configurable. The default similarity is `1 - Levenshtein_distance / max(lengths)`; the optional Hamming value is positional identity for equal lengths and zero otherwise. Distinct CDR3s are compared within each V/J block. The deterministic partition visits distinct CDR3 strings in lexical order and adds each to the first group where it meets the threshold with **every** member. This prevents a clone from containing a pair below its stated threshold. Read abundance does not affect group membership; it ranks clone IDs after membership is fixed. The stable tie break is the minimum sequence ID.
+
+This lexical first-fit all-pairs partition is an implementation choice, not a result dictated by the pairwise formula. Similarity is nontransitive: A can be similar to B and B to C while A is dissimilar to C. Other valid partitions are possible. This convention can split a pair that meets the threshold if placing it together would violate the all-pairs rule with an earlier member. It is **not** agglomerative complete-link hierarchical clustering. The algorithm and ordering are recorded in the manifest. The comparison is worst-case quadratic in the number of *distinct CDR3 AA strings per V/J block*, not the number of reads.
+
+The B-DIVE Starter code actually strips allele suffixes and groups by **V and J gene**, uses FaIR's approximate, order-sensitive CDR3 clustering, and has a J6-specific length exception. Its refinement can merge/split initial clusters using V/J/CDR3 sequence distances and silhouette/uniformity heuristics. These behaviors are not all supported by the source documents as biological necessities, and they can conflict with a literal pairwise ≥70% clone criterion. v1 deliberately does not reproduce that refinement. Set `clone.v_j_level = "gene"` if gene-level prepartitioning is desired, while recognizing that its clone partition still may differ from historical outputs. This means old clone IDs and counts are **not guaranteed** to match.
+
+## Clonotype presets
+
+All criteria below are applied within the clone. Excluded rows keep a clone ID but have an empty clonotype ID in `assignments.tsv` and a reason in `excluded.tsv`.
+
+| Preset | Rule implemented |
+| --- | --- |
+| L1 Strict | Identical full rearranged V(D)J nucleotide interval, extracted from `sequence[v_sequence_start-1:j_sequence_end]` |
+| L2 IMGT | Unambiguous V, D, and J alleles; `junction_aa` starts `C` and ends `W` or `F`; `vj_in_frame` is true; exact `cdr3_aa` |
+| L3 B-DIVE | Same V family, J family, and exact `cdr3_aa` |
+| L4 Similarity | Same V gene and CDR3 AA similarity ≥ configured threshold using the configured metric (default: normalized Levenshtein distance) |
+| L5 Length-controlled similarity | Same V gene, same CDR3 AA length, and positional identity ≥ configured threshold |
+
+L4 and L5 use the same abundance-independent, lexical first-fit all-pairs partition rule described for clones. L5 defaults to 0.80. L4 also defaults to 0.80, a documented implementation choice within the formula document's typical range. L4's default normalized Levenshtein metric allows length differences; selecting Hamming makes different lengths score zero. L5 always uses positional identity. The exact-match definitions use tuple keys, so changing nucleotide sequence does not change L2/L3, and changing CDR3 AA does not change L1.
+
+L1's phrase “full VDJ nucleotide” is interpreted as the observed contiguous rearranged interval from the first aligned V nucleotide through the last aligned J nucleotide, including the junction and N/P additions. It requires an ungapped A/C/G/T interval and valid AIRR coordinates; it does not concatenate the *separate aligned V, D, J field strings*, which could omit junctional bases. If a study intends a different nucleotide span, that is a scientific decision requiring review.
+
+For L2, `junction_aa` is used to observe the two conserved boundary residues. The supplied AIRR data does not carry explicit IMGT residue-104 and residue-118 fields. Thus this is a **proxy** for C104/WF118 and assumes the AIRR `junction_aa` starts and ends at those IMGT anchors. The `vj_in_frame` AIRR flag is used for the frame requirement. L2 needs a called D allele and therefore excludes ordinary light chains without a D call under the supplied formula. Records with multiple distinct allele calls for V, D, or J are excluded from L2 rather than arbitrarily assigned to one allele. The supplied material does not settle how such ambiguity should be interpreted biologically.
+
+For all definitions, the default input policy rejects records when alternative V or J calls name different genes. Alternative alleles of the same gene can be used for clone, L1, L3, L4, and L5 analysis, with the first listed allele retained as the display call and all candidates recorded in `assignments.tsv`. Set `input.ambiguous_call_policy = "first"` to keep cross-gene alternatives using the first listed gene. This project-level policy affects every definition because all grouping uses V/J identity directly or through the initial clone assignment. The software does not infer which ambiguous gene or allele is biologically correct.
+
+L3's exact CDR3 grouping matches the original B-DIVE `two_level_clonal_info.py` behavior **when the supplied clone assignment is the same and each clone has the expected V/J family**. The historical implementation groups by CDR3 alone because its clone step has already grouped V/J; v1 explicitly keys by V family, J family, and CDR3. A regression fixture was generated by running the starter's L3 routine on fixed synthetic clones; the automated test compares v1's partitions with that historical output. The project requirement for backward compatibility is the L3 rule on fixed clones. End-to-end historical equality is not claimed because clone assignment, input filtering, and read accounting differ.
+
+## Clone selection, representative, alignment, tree
+
+Clones and clonotypes are ranked by configured read counts, with stable ID ties. Each clonotype has a general representative selected from its most abundant exact CDR3 AA variant, with individual count then sequence ID tie breaks. A separate tree representative is selected from its most abundant exact *usable tree nucleotide* variant. Thus a clonotype without usable tree nucleotides still has a general representative, and the two representative IDs can differ. The tree root defaults to the tree representative of the most abundant selected clonotype with usable nucleotides; `highest_v_identity` selects the selected tree representative with the highest available V identity. If V identity is absent, the stable ID tie rule applies. Only clonotypes with a valid nucleotide sequence can enter a tree. The tree sequence is the L1 interval when available, otherwise the concatenated FR/CDR nucleotide fields when complete, otherwise the ungapped `sequence_alignment`.
+
+A deterministic Prim minimum spanning tree uses **direct pairwise unit-cost nucleotide Levenshtein distances** between representatives. A substitution, insertion, or deletion contributes one edit. For each chosen edge, an optimal pairwise alignment is reported independently; these alignments are not merged into a multiple sequence alignment. Abundance and IDs break distance ties in tree construction only. The root is an observed sequence, not a proven naive or germline sequence. Newick branch lengths are direct edit distances. The algorithm is descriptive; no statistical support values or ancestral inference are implied. Historical MUSCLE alignment, germline reconstruction, and tree revision are not repeated because their precise scientific role and validity are unresolved in the supplied requirements. Original visualization-specific JSON and ZIP formats are likewise not scientific requirements.
+
+## Items requiring biological review before stronger claims
+
+1. Whether clone grouping should be by V/J **family** as stated in Email 1 or **gene** as executed in the starter; and whether the J6 exception or refinement should be retained for a particular study.
+2. Whether L1 should compare the entire observed rearranged interval (used here) or a different assembly of V, D, and J segments.
+3. Whether `junction_aa` boundaries and `vj_in_frame` are accepted proxies for the L2 IMGT anchor and in-frame requirements, and whether the current exclusion of ambiguous allele and absent D calls is the desired study policy.
+4. Which metric a specific L4 study intends. The formula allows Hamming, Levenshtein, or alignment-based similarity. The user selected abundance-independent all-pairs groups for nontransitive similarity; this version implements a deterministic lexical first-fit convention satisfying that constraint. An alignment-based CDR3 metric would need a separately specified scoring scheme.
+5. Whether lineage analysis should use observed representatives, inferred germline roots, or another root and tree model. Results here should be read as distance summaries until that choice is established.
