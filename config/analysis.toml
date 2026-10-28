@@ -1,0 +1,22 @@
+[input]
+path = "../data/example_airr.tsv"
+count_column = ""
+minimum_exact_nt_count = 1
+require_productive = false
+ambiguous_call_policy = "reject_cross_gene"
+
+[clone]
+cdr3_similarity_threshold = 0.70
+similarity_metric = "levenshtein"
+v_j_level = "family"
+
+[clonotype]
+definition = "L2"
+similarity_threshold = 0.80
+similarity_metric = "levenshtein"
+
+[tree]
+enabled = true
+top_clones = 5
+max_clonotypes_per_clone = 30
+root_method = "most_abundant_clonotype"
