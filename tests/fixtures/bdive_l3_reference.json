@@ -1,0 +1,67 @@
+{
+  "expected_groups": {
+    "0": [
+      [
+        "s1",
+        "s2"
+      ],
+      [
+        "s3",
+        "s4"
+      ]
+    ],
+    "1": [
+      [
+        "s5"
+      ],
+      [
+        "s6"
+      ]
+    ]
+  },
+  "records": [
+    {
+      "cdr3": "AAAA",
+      "clone": "0",
+      "id": "s1",
+      "j": "IGHJ4*01",
+      "v": "IGHV3-23*01"
+    },
+    {
+      "cdr3": "AAAA",
+      "clone": "0",
+      "id": "s2",
+      "j": "IGHJ4*02",
+      "v": "IGHV3-30*02"
+    },
+    {
+      "cdr3": "AAAT",
+      "clone": "0",
+      "id": "s3",
+      "j": "IGHJ4*01",
+      "v": "IGHV3-23*01"
+    },
+    {
+      "cdr3": "AAAT",
+      "clone": "0",
+      "id": "s4",
+      "j": "IGHJ4*01",
+      "v": "IGHV3-23*01"
+    },
+    {
+      "cdr3": "AAAA",
+      "clone": "1",
+      "id": "s5",
+      "j": "IGHJ4*01",
+      "v": "IGHV3-23*01"
+    },
+    {
+      "cdr3": "AATA",
+      "clone": "1",
+      "id": "s6",
+      "j": "IGHJ4*02",
+      "v": "IGHV3-30*01"
+    }
+  ],
+  "source": "B-DIVE_Starter/code/clustering/two_level_clonal_info.py:gather_clone_clonotype_info"
+}
