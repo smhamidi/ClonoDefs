@@ -1,30 +1,47 @@
-# Validation record
+# Verify your installation
 
-The test suite passed on Python 3.11 and 3.14 with 42 tests in each environment. It covers all five definitions, inclusive thresholds, a fixed-clone starter fixture, actual CDR3 lengths, the IGHJ6 length exception, IMGT-corrected nucleotide intervals, reverse-strand AIRR coordinates, read weighting, archives, row conservation, and tree roots. Ruff checks and formatting checks passed.
+Use Python 3.11 or newer and run these commands from the repository root in your Python environment.
 
-## Full input runs
+```bash
+python -m pip install -e '.[test]'
+python -m pytest -q
+```
 
-The input filter omitted singleton filtering in the rows marked with a minimum of one. The other listed settings use the shipped configuration. MUSCLE 5.3 produced the multiple alignments. Tree skips due to preset or coverage eligibility were recorded.
+The included tests cover the five preset rules, clone grouping and refinement, input formats, nucleotide coordinates, weighted counts, row conservation, and sequence distance trees.
 
-| Dataset | Preset | Exact-count minimum | Input rows | Rows in clones | Rows with clonotypes | Clones | Clonotypes |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| I1_mobille | L1 | 1 | 33,599 | 33,554 | 33,552 | 155 | 16,638 |
-| I1_mobille | L2 | 1 | 33,599 | 33,554 | 2,325 | 155 | 244 |
-| I1_mobille | L3 | 1 | 33,599 | 33,554 | 33,554 | 155 | 1,151 |
-| I1_mobille | L4 | 1 | 33,599 | 33,554 | 33,554 | 155 | 430 |
-| I1_mobille | L5 | 1 | 33,599 | 33,554 | 33,554 | 155 | 430 |
-| Starter sc1_BORJ | L3 | 4 | 269,619 | 148,661 | 148,661 | 94 | 319 |
-| Starter sc2_VERM | L2 | 1 | 31,842 | 31,726 | 14,752 | 186 | 324 |
-| Starter sc2_DUMJ | L5 | 4 | 235,528 | 158,485 | 158,485 | 162 | 181 |
-| Starter V100_RAVC | L3 | 4 | 532,948 | 396,165 | 396,165 | 123 | 305 |
-| Starter Vmut_KARG | L1 | 4 | 236,316 | 150,130 | 150,121 | 693 | 2,098 |
-| Karagiannis M652_2 CSV | L2 | 1 | 2,359 | 2,359 | 368 | 317 | 72 |
-| Karagiannis M652_2 CSV | L2 with light chains enabled | 1 | 2,359 | 2,359 | 1,476 | 317 | 232 |
+## Run the bundled example
 
-An independent reader compared original cell values against the union of the per-clone and unassigned exports for the first 11 runs. All 1,476,607 row occurrences were present exactly once. It also reconciled the assignments, exclusion stages and group summary counts, and checked the root, node counts and edge alignment distances for all 47 written trees in those runs. A separate check verified that all 33,552 L1 assignments on I1 matched the expected ungapped IMGT nucleotide interval within their clone. The controlled IGHJ6 test verifies that L4 can group two different CDR3 lengths and L5 separates them.
+```bash
+clonodefs validate config/analysis.toml
+clonodefs run config/analysis.toml --output results/example-check
+```
 
-## Starter comparison
+The bundled configuration selects L3 and requires four observations per exact nucleotide sequence. The report should show 1,000 input rows, with 301 assigned to one clone and two clonotypes. The remaining 699 fall below the abundance minimum and are exported in `unassigned.tsv`. Together, the clone export and `unassigned.tsv` contain all 1,000 rows. Tree availability depends on the installed alignment tool.
 
-The checked-in starter was executed through clone and clonotype assignment on sc1_BORJ. Its preclustering workers were run serially in their original order so their results could be compared locally. The same **148,661 input IDs** passed in both versions. The starter produced 96 clones and the corrected workflow produced 94. **89 clone memberships and all 319 L3 clonotype memberships matched exactly**, ignoring analysis-local IDs. The corrected results use each record's CDR3 length and evaluate refinement across the groups instead of stopping inside the first iteration.
+## Check all five presets
 
-These comparisons establish agreement with the stated rules and quantify the effect of the implementation changes. The starter reference is useful for compatibility checks and the input datasets exercise the workflows at scale.
+Save this TOML as `config/check.toml` for a run that uses all 1,000 example rows and skips trees.
+
+```toml
+[input]
+path = "../data/example_airr.tsv"
+minimum_exact_nt_count = 1
+
+[clonotype]
+definition = "L1"
+
+[tree]
+enabled = false
+```
+
+Run `clonodefs run config/check.toml --output results/check-l1`. Repeat for L2 through L5 by setting `definition` and choosing a new output path each time. The expected counts below use the default settings for each definition.
+
+| Preset | Rows in clones | Rows in clonotypes | Clones | Clonotypes |
+| --- | ---: | ---: | ---: | ---: |
+| L1 | 1,000 | 1,000 | 9 | 687 |
+| L2 | 1,000 | 56 | 9 | 17 |
+| L3 | 1,000 | 1,000 | 9 | 90 |
+| L4 | 1,000 | 1,000 | 9 | 25 |
+| L5 | 1,000 | 1,000 | 9 | 25 |
+
+In the L2 results, the other 944 rows should have `clone_only` status. Open `run_report.md` for the reason counts and `excluded.tsv` for each row's reason. [Output guide](OUTPUTS.md)

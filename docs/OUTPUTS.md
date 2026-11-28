@@ -1,28 +1,50 @@
 # Output guide
 
-A run creates its output directory atomically. The report and tables are written even when zero rows qualify for the selected clonotype definition. Output identity and ranking use analysis-local IDs. Use the original ID and `input_row` to join files across processing stages.
+Open `run_report.md` for a summary of the run, the settings used, the count at each stage, and the reasons rows stopped or trees were skipped. Results are written to the new directory specified by `--output`. A successful run writes the report and assignment tables even when no rows qualify.
+
+## Result files
 
 | File | Contents |
 | --- | --- |
-| `run_report.md` | Plain-language summary, stage counts, exclusion reasons, applied rules and tree outcomes |
-| `assignments.tsv` | One record per source row, with original ID, analysis ID, row and read counts, initial and final clone IDs, whether refinement moved the row, clonotype ID, input annotations if eligible, and stopping stage and reason |
-| `stages.tsv` | Counts entering, continuing through, and stopping at each stage, plus a reason breakdown |
-| `excluded.tsv` | Row number, IDs, first stopping stage, reason code and readable explanation |
-| `clones.tsv` | Clone counts and abundance among clone-eligible reads, including members that fail the selected preset |
-| `clonotypes.tsv` | Clonotype counts, abundance among qualified reads within the clone, and general and tree representative IDs |
-| `clones/C….tsv` | Original AIRR records for each final clone in source order, with assignment columns appended |
-| `unassigned.tsv` | Original records that have no clone, including input exclusions |
-| `tree_status.tsv` | Whether each clonotype entered a tree and why it was omitted, if applicable |
-| `trees/C….nwk` | Newick minimum spanning tree rooted at the configured reference |
-| `trees/C….msa.fasta` | Verified multiple alignment when MUSCLE was used |
-| `trees/C…_edges.tsv` | Parent, child and integer distance per tree edge |
-| `trees/C…_edge_alignments.tsv` | Sequences compared for each edge and the corresponding distance |
-| `manifest.json` | Settings, input SHA-256, source and export schema mappings, all counts, and tree provenance |
+| `run_report.md` | Human-readable summary, applied rules, stage counts, stopping reasons, and tree outcomes |
+| `assignments.tsv` | One entry per input row with IDs, counts, normalized annotations when eligible, clone and clonotype assignments, and the first stopping reason |
+| `stages.tsv` | Counts of rows and known observations entering, continuing, and stopping at each stage, plus counts by reason |
+| `excluded.tsv` | First stopping stage, reason code, and readable explanation for each row that stops |
+| `clones.tsv` | One entry per final clone with its row count, observation count, and number of clonotypes |
+| `clonotypes.tsv` | One entry per clonotype with counts, clone ID, and summary and tree representative IDs |
+| `clones/<clone_id>.tsv` | Source records in each final clone, in input order, with assignment columns appended |
+| `unassigned.tsv` | Source records without a clone assignment |
+| `tree_status.tsv` | A status and explanation for each clonotype's tree selection outcome |
+| `trees/<clone_id>.nwk` | Rooted minimum spanning tree in Newick format |
+| `trees/<clone_id>.msa.fasta` | Multiple sequence alignment when MUSCLE was used and the tree was written |
+| `trees/<clone_id>_edges.tsv` | Parent node, child node, and integer distance for each tree edge |
+| `trees/<clone_id>_edge_alignments.tsv` | Aligned sequences and representative IDs for each edge. `edit_distance` holds the edge distance under the selected metric. |
+| `manifest.json` | Settings, software versions, input SHA-256, source and export column mappings, stage counts, and tree details |
 
-`input_row` starts at one after the header and counts parsed data records. Blank lines are ignored. Each source row appears once across the clone exports and `unassigned.tsv`. For rows with extra or missing fields, `source_fields_json` preserves the full original list of fields. On well-formed rows, the exported cell values and column order match the source. A source column that would collide with an appended name is renamed and the mapping appears in the manifest.
+## Follow an input row
 
-An `assigned` row has both IDs. A `clone_only` row has a clone ID and failed the selected clonotype rule. An `unassigned` row stopped before initial clone assignment. Every stopping reason is recorded once at the first stage where the row stops. Generated and disambiguated analysis IDs are recorded in `id_status`, along with the original ID in `source_sequence_id`.
+Use `input_row` to join the assignment, exclusion, and source export tables within a run. It starts at one after the header and counts data records. Blank lines are ignored. The source ID appears in `source_sequence_id`. `sequence_id` is the unique analysis ID. For missing or duplicate IDs, `id_status` records why a new analysis ID was generated.
 
-When a count column is configured, `known_reads_*` sums valid positive read counts. Rows with invalid weights are included in the source row totals. Exact-sequence counts appear in `exact_nt_count` for rows that reached an enabled abundance check with nucleotide data. L1 records the selected comparison sequence and its source in `l1_vdj_nt` and `l1_nucleotide_source`.
+The `status` field in `assignments.tsv` gives the outcome for each row.
 
-The tree manifest differentiates an observed root from one assembled from germline annotations. It records the source row's analysis ID even when the tree contains a separate germline node. An omitted tree or clonotype leaves the clone and clonotype tables available.
+| Status | Outcome | Location of source record |
+| --- | --- | --- |
+| `assigned` | Clone and clonotype assigned | `clones/<clone_id>.tsv` |
+| `clone_only` | Clone assigned. A preset evidence check stopped the row before clonotype assignment. | `clones/<clone_id>.tsv` |
+| `unassigned` | An input check stopped the row before clone assignment. | `unassigned.tsv` |
+
+`stopped_at`, `reason`, and `explanation` give the first stopping decision. `initial_clone_id` (prefix `I`) and `clone_id` (prefix `C`) identify independently ranked groups before and after refinement in the same run. A true `refinement_moved` value means the row changed groups at least once during refinement. Clonotype IDs such as `C000001_T0001` identify a group within its final clone. These IDs belong to the run that produced them.
+
+Every data record appears exactly once across the per-clone tables and `unassigned.tsv`. The source column order and cell values are preserved for well-formed records. If a source column name collides with an appended name, it is renamed and the mapping is recorded in `manifest.json`. When a record has too many or too few cells, its full source field list is stored in `source_fields_json` in `unassigned.tsv`.
+
+## Interpret the counts
+
+`sequence_rows` counts input records. `read_count` sums the observations those records represent. Each row counts once by default. With a configured count column, the `known_reads_*` totals in `stages.tsv` sum available positive counts, and rows without a valid count still appear in row totals. `exact_nt_count` is populated for rows that reached an enabled abundance check with nucleotide data.
+
+`clones.tsv` reports `fraction_of_eligible_reads` out of all observations assigned to clones, including rows without clonotypes. `clonotypes.tsv` reports `fraction_of_qualified_clone_reads` out of observations assigned to any clonotype in that clone. For L1, `l1_vdj_nt` and `l1_nucleotide_source` in `assignments.tsv` show the nucleotide comparison sequence and source where available.
+
+## Interpret tree results
+
+Use `tree_status.tsv` to check whether a clonotype was included, lacked a sequence with the required coverage, had a different sequence region, fell outside the configured limits, or was skipped for another reason. A tree skip leaves the clone and clonotype assignments available.
+
+`manifest.json` identifies the root node and its source row. With an inferred germline root, the node has its own ID and its nucleotides come from the source row's germline annotations. An observed root uses the selected clonotype's tree representative. The edge and alignment files show the sequences compared and the integer distance on each branch. [Sequence distance trees](SCIENCE.md#sequence-distance-trees)

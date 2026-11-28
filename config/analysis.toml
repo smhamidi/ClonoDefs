@@ -1,4 +1,5 @@
 # The input path is relative to this file. Select one clonotype definition per run.
+# See docs/CONFIGURATION.md for the settings and defaults in full.
 [input]
 path = "../data/example_airr.tsv"
 source = "auto"                      # auto, imgt, or airr
