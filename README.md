@@ -1,64 +1,54 @@
-# ClonoDefs v1
+# ClonoDefs
 
-ClonoDefs analyzes annotated B-cell receptor AIRR rearrangements. It assigns clones, applies one of five clonotype definitions **within each clone**, and builds distance trees for selected abundant clones. The outputs are plain TSV, Newick, and JSON. This is a new implementation; historical directories are reference material only.
+ClonoDefs assigns B-cell receptor rearrangements to clones and then applies one of five clonotype definitions within each clone. Its defaults follow the B-DIVE starter workflow. Every source row is exported, including rows that stop at an input filter or lack the annotations for a selected preset.
 
-## Install and run
+## Run an analysis
 
-Python 3.11 or newer is required. The core pipeline has no third-party runtime dependencies.
+Python 3.11 or newer is required.
 
 ```bash
-cd ClonoDefs_v1
 python -m pip install -e '.[test]'
 clonodefs validate config/analysis.toml
-clonodefs run config/analysis.toml --output results/my_analysis
-python -m pytest -q
+clonodefs run config/analysis.toml --output results/example
 ```
 
-`validate` checks the TOML options, input columns, row parsing, and how many rows qualify for the selected definition. It does not write analysis results. `run` requires a new output directory and writes it atomically. Edit `config/analysis.toml` and change `clonotype.definition` to `L1`, `L2`, `L3`, `L4`, or `L5`, then validate and run to a new output directory. The input path is relative to the TOML file. The output path is relative to the shell's working directory.
+Open [config/analysis.toml](config/analysis.toml) to change the input path or choose a definition. Paths to input files are relative to the TOML file. The output directory is relative to the command's working directory and must be new.
 
-Each run writes `clones/C000001.tsv`, `clones/C000002.tsv`, and so on for **every assigned clone**. A clone file contains its full original AIRR rows plus the pipeline's `clone_id` and `clonotype_id`, so another tool can locate all rows for a clone using the ID in `clones.tsv`. The export is available even when tree generation is disabled. [Output reference](docs/OUTPUTS.md) documents row eligibility and the unambiguous handling of input files that already contain assignment-named columns.
+```toml
+[input]
+path = "../data/example_airr.tsv"
+minimum_exact_nt_count = 4
 
-The included `data/example_airr.tsv` is the first 1,000 records from the local `data/I1_mobille.tsv` dataset, retaining its AIRR columns. The dataset originates from `ClonoDefs_v0/data/I1_mobille/vquest_airr.tsv`. The original file was not modified. It is a workflow example, not a biological benchmark. The bundled configuration selects L2. Full input datasets and generated `results/` directories are ignored by Git; to analyze a full dataset, place it locally and update `input.path` in your TOML configuration.
+[clonotype]
+definition = "L3"
+```
 
-## Input
+The sample configuration runs L3 on the bundled 1,000-row IMGT example. Each row counts as one observation by default. The starter requires four observations of an exact nucleotide sequence. Set `minimum_exact_nt_count = 1` to turn off that filter. Set `partition_column` to a donor or repertoire column when the input contains groups that should be analyzed independently.
 
-The input must be a tab-separated AIRR table (`.tsv`, `.tsv.gz`, or a `.zip` containing exactly one TSV). Required columns: `sequence_id`, `v_call`, `j_call`, `cdr3_aa`. A configured `count_column` is also required when used. Other columns have these roles:
+The input can be an AIRR TSV, gzip-compressed table, ZIP or tar archive with an AIRR table, or the joined Karagiannis-style CSV with `imgt_airr_` columns. The reader uses the IMGT analysis columns to identify HighV-QUEST exports. Use `input.source = "imgt"` or `"airr"` if the producer is known and the automatic detection is unsuitable.
 
-| Column | Use |
-| --- | --- |
-| `sequence`, `v_sequence_start`, `j_sequence_end` | Full rearranged nucleotide interval for L1; AIRR positions are 1-based inclusive |
-| `d_call`, `junction_aa`, `vj_in_frame` | D allele, anchor check, and frame check for L2 |
-| `sequence_alignment` or `sequence` | Exact nucleotide abundance filter when enabled |
-| `productive` | Optional input filter |
-| `v_identity` | Optional root selection |
-| `fwr1`, `cdr1`, `fwr2`, `cdr2`, `fwr3`, `cdr3`, `fwr4` | Fallback source for tree nucleotide sequence if L1 interval is absent |
+## Choose a definition
 
-One input row counts as one observation by default. Set `input.count_column` to a positive integer AIRR column only when that column actually represents independent read abundance. Duplicate IDs are an error. Missing or invalid V/J calls, mixed heavy/light V and J loci, and invalid CDR3 AA cause row exclusion, recorded in `excluded.tsv`. The default `ambiguous_call_policy = "reject_cross_gene"` excludes rows with V or J alternatives from different genes. Same-gene allele alternatives remain visible in the output but cannot qualify for L2. `"first"` opts into the first listed V/J gene call. Amino acid CDR3s containing stop, unknown, or gap symbols are excluded because similarity would otherwise be difficult to interpret. `input.minimum_exact_nt_count` filters by the total count of identical `sequence_alignment` values (falling back to `sequence`); the default 1 disables this filter. `require_productive = true` retains only explicit true values. L2 additionally needs an unambiguous D allele, so ordinary light-chain records without D calls do not qualify for L2.
-
-## Analysis and outputs
-
-The stages are input validation and filtering → V/J and CDR3 clone assignment → selected clonotype definition → abundance summaries → representative selection → distance tree construction. [Scientific definitions and decisions](docs/SCIENCE.md) explain the biological rules and the choices made where the sources leave a question open. [Output reference](docs/OUTPUTS.md) defines every result file. [Architecture notes](docs/DEVELOPMENT.md) explain how to extend the implementation. [Validation record](docs/VALIDATION.md) summarizes the tests and larger AIRR runs.
-
-The default tree root is an **observed** representative of the most abundant clonotype with usable nucleotide sequence. It is not inferred as the actual common ancestor. Tree edges use direct pairwise nucleotide edit distances, counting substitutions and indels; they form a descriptive minimum spanning tree, not a statistical phylogeny. Each edge has its own optimal alignment. The tree files do not contain a multiple sequence alignment.
-
-## Configuration at a glance
-
-| Setting | Default | Meaning |
+| Definition | Grouping rule | Settings |
 | --- | --- | --- |
-| `input.path` | required | AIRR table |
-| `input.count_column` | empty | one read per row, or named positive integer column |
-| `input.minimum_exact_nt_count` | 1 | minimum total count for an exact aligned nucleotide string |
-| `input.require_productive` | false | require AIRR `productive = true` |
-| `input.ambiguous_call_policy` | `reject_cross_gene` | reject V/J alternatives across genes, or use `first` |
-| `clone.cdr3_similarity_threshold` | 0.70 | clone CDR3 AA threshold |
-| `clone.similarity_metric` | `levenshtein` | `levenshtein` or same-length `hamming` |
-| `clone.v_j_level` | `family` | V/J family or gene partition |
-| `clonotype.definition` | `L3` | requested biological preset |
-| `clonotype.similarity_threshold` | 0.80 | L4/L5 threshold |
-| `clonotype.similarity_metric` | `levenshtein` | L4 metric: `levenshtein` or same-length `hamming`; L5 always uses positional identity |
-| `tree.enabled` | true | create alignments and Newick trees |
-| `tree.top_clones` | 5 | number of abundant clones to analyze; 0 suppresses trees |
-| `tree.max_clonotypes_per_clone` | 30 | number of abundant clonotypes per tree |
-| `tree.root_method` | `most_abundant_clonotype` | or `highest_v_identity` |
+| L1 Strict | Identical full V(D)J nucleotides | Nucleotide source and coverage evidence |
+| L2 IMGT-style | Same V, D and J alleles, valid junction anchors and frame, and identical CDR3 AA | Allele ambiguity, D requirement, anchors, frame and representative |
+| L3 B-DIVE | Same V/J families and identical CDR3 AA within the clone | V/J family, gene, allele or CDR3-only comparison |
+| L4 Similarity | Same V gene and similar CDR3 AA | Threshold and Levenshtein, Hamming, or global alignment identity |
+| L5 Length-controlled | Same V gene and CDR3 length with positional AA identity | Threshold |
 
-All options appear in `config/analysis.toml`. Unknown options, unsupported values, and incorrect TOML types fail validation. Edit the file rather than modifying Python code. If a different clone definition or algorithm is needed, see [scientific decisions](docs/SCIENCE.md) first: clone assignment and clonotype assignment are separate scientific questions.
+The `[clone]` section controls the initial clone grouping and refinement. The `[clonotype.l1]` through `[clonotype.l5]` sections control the five presets independently. For example, an L4 threshold of 85% is set with `similarity_threshold = 0.85` in `[clonotype.l4]`. An empty count column uses rows as observations. A named count column must contain positive integers.
+
+Tree roots have their own `[root]` section. The default selects an annotated germline reference and runs MUSCLE with Hamming distance on the multiple alignment. Set the executable and major version in `[tree]` or choose the built-in pairwise alignment and Levenshtein distance. MUSCLE is optional for clone and clonotype analysis. If tree inputs or the executable are unavailable, the report records what happened and the clone and clonotype tables remain available.
+
+## Read the results
+
+Start with **`run_report.md`**. It shows the row counts at every stage, explains why rows stopped, and gives the outcome of each selected tree. See the [output guide](docs/OUTPUTS.md) for file schemas and the [scientific rules](docs/SCIENCE.md) for the comparison with the starter. `clonodefs validate` reports input and preset eligibility without creating an output directory.
+
+- `assignments.tsv` gives the initial clone, final clone, clonotype, and stopping reason for every input row.
+- `clones/C….tsv` contains the original rows for each clone, including rows without a clonotype.
+- `unassigned.tsv` contains original rows with no clone assignment.
+- `excluded.tsv` gives the first stopping stage and reason for each excluded row.
+- `tree_status.tsv` gives the tree outcome for each clonotype.
+
+Run `python -m pytest -q` for the test suite. See the [validation record](docs/VALIDATION.md) and [developer guide](docs/DEVELOPMENT.md) for the scope and methods.

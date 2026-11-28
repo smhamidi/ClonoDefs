@@ -1,19 +1,28 @@
-# Output reference
+# Output guide
 
-Each run creates one new result directory. Its files are tab-separated with a header, except `.nwk` and `manifest.json`. Rows and identifiers are deterministic for a fixed input and configuration. `C000001` denotes a clone; `C000001_T0001` denotes a clonotype within it. IDs are analysis-local and can change when filtering, definitions, or counts change.
+A run creates its output directory atomically. The report and tables are written even when zero rows qualify for the selected clonotype definition. Output identity and ranking use analysis-local IDs. Use the original ID and `input_row` to join files across processing stages.
 
 | File | Contents |
 | --- | --- |
-| `assignments.tsv` | Every input-valid row, including rows that fail L1/L2. `clone_id` is always present; `clonotype_id` is empty for definition exclusions. Includes normalized calls, all detected allele candidates, inferred locus, CDR3, frame/productivity, V identity, strict VDJ interval, and nucleotide sequence used for trees. Candidate lists are semicolon-separated in AIRR priority order. |
-| `clones.tsv` | Clone row count, weighted read count, fraction of **eligible input reads**, clonotype count, V/J families. Counts include rows that fail the selected clonotype definition. |
-| `clonotypes.tsv` | Clonotype row count, weighted read count, fraction of **definition-qualified reads in that clone**, general representative from the modal CDR3 AA variant and its CDR3, and a separate `tree_representative_id` from the modal usable nucleotide variant. `representative_id` is always populated. |
-| `clones/C...tsv` | One file for every assigned clone, named by its `clone_id`. Contains all input-eligible rows assigned to that clone, in their original input order. Each file retains the original AIRR cell values and column order, then adds the pipeline's `clone_id` and `clonotype_id`. A row excluded only from the selected clonotype definition remains here with an empty `clonotype_id`; a row excluded during input validation does not appear. |
-| `excluded.tsv` | Each input or definition exclusion, with `sequence_id` and reason. Input-excluded rows do not appear in assignments. |
-| `manifest.json` | Version, full configuration, absolute input path and SHA-256, row and read counts, eligible locus counts, ambiguity counts, exclusion counts, grouping convention, clone-table schema and counts, tree method, and per-clone tree status/root. |
-| `trees/C...nwk` | Rooted Newick distance tree for selected clone. Node labels are clonotype IDs. A single-node tree is valid. |
-| `trees/C..._edges.tsv` | Directed parent, child, and direct pairwise unit-cost nucleotide edit distance; root has no row. |
-| `trees/C..._edge_alignments.tsv` | One optimal pairwise nucleotide alignment for each tree edge, with representative IDs and its edit distance. These alignments do not form a multiple sequence alignment. |
+| `run_report.md` | Plain-language summary, stage counts, exclusion reasons, applied rules and tree outcomes |
+| `assignments.tsv` | One record per source row, with original ID, analysis ID, row and read counts, initial and final clone IDs, whether refinement moved the row, clonotype ID, input annotations if eligible, and stopping stage and reason |
+| `stages.tsv` | Counts entering, continuing through, and stopping at each stage, plus a reason breakdown |
+| `excluded.tsv` | Row number, IDs, first stopping stage, reason code and readable explanation |
+| `clones.tsv` | Clone counts and abundance among clone-eligible reads, including members that fail the selected preset |
+| `clonotypes.tsv` | Clonotype counts, abundance among qualified reads within the clone, and general and tree representative IDs |
+| `clones/C….tsv` | Original AIRR records for each final clone in source order, with assignment columns appended |
+| `unassigned.tsv` | Original records that have no clone, including input exclusions |
+| `tree_status.tsv` | Whether each clonotype entered a tree and why it was omitted, if applicable |
+| `trees/C….nwk` | Newick minimum spanning tree rooted at the configured reference |
+| `trees/C….msa.fasta` | Verified multiple alignment when MUSCLE was used |
+| `trees/C…_edges.tsv` | Parent, child and integer distance per tree edge |
+| `trees/C…_edge_alignments.tsv` | Sequences compared for each edge and the corresponding distance |
+| `manifest.json` | Settings, input SHA-256, source and export schema mappings, all counts, and tree provenance |
 
-The `clones/` directory is a standard output starting in version 1.1.0 and is written for every successful run, including when trees are disabled. Downstream tools can read `clones/{clone_id}.tsv` using IDs from `clones.tsv`; the TSV header and `manifest.json` describe its schema. When an input already has a `clone_id` or `clonotype_id` column, that **source column** is renamed to a distinct `input_...` name in the export so the appended pipeline assignment keeps the canonical name. `manifest.json` records the exact mapping in `clone_tables.source_column_renames`; a numeric suffix prevents collision with another source column. Cell values are preserved, though TSV quoting may be normalized when files are written.
+`input_row` starts at one after the header and counts parsed data records. Blank lines are ignored. Each source row appears once across the clone exports and `unassigned.tsv`. For rows with extra or missing fields, `source_fields_json` preserves the full original list of fields. On well-formed rows, the exported cell values and column order match the source. A source column that would collide with an appended name is renamed and the mapping appears in the manifest.
 
-The tree directory appears only when trees are enabled and `tree.top_clones > 0`. If a selected clone has no nucleotide sequence suitable for a representative, its manifest status records that fact and no tree files are produced for it. Fraction fields are rounded to eight decimal places; use integer counts for exact calculations. The manifest stores no run timestamp so repeated analyses can be compared without time noise. The original AIRR file is referenced and hashed; per-clone files contain only assigned input rows.
+An `assigned` row has both IDs. A `clone_only` row has a clone ID and failed the selected clonotype rule. An `unassigned` row stopped before initial clone assignment. Every stopping reason is recorded once at the first stage where the row stops. Generated and disambiguated analysis IDs are recorded in `id_status`, along with the original ID in `source_sequence_id`.
+
+When a count column is configured, `known_reads_*` sums valid positive read counts. Rows with invalid weights are included in the source row totals. Exact-sequence counts appear in `exact_nt_count` for rows that reached an enabled abundance check with nucleotide data. L1 records the selected comparison sequence and its source in `l1_vdj_nt` and `l1_nucleotide_source`.
+
+The tree manifest differentiates an observed root from one assembled from germline annotations. It records the source row's analysis ID even when the tree contains a separate germline node. An omitted tree or clonotype leaves the clone and clonotype tables available.

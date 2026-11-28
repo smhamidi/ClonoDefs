@@ -1,0 +1,4 @@
+include config/analysis.toml
+include data/example_airr.tsv
+recursive-include docs *.md
+recursive-include tests *.py *.json
