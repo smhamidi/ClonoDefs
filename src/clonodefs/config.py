@@ -13,19 +13,21 @@ class InputConfig:
     path: str = ""
     source: str = "auto"
     count_column: str = ""
-    minimum_exact_nt_count: int = 1
-    reject_ambiguous_alignment: bool = False
+    minimum_exact_nt_count: int = 4
+    reject_ambiguous_alignment: bool = True
+    require_j_alignment: bool = True
     require_productive: bool = False
-    ambiguous_call_policy: str = "reject_cross_gene"
+    require_unambiguous_cdr3: bool = False
+    ambiguous_call_policy: str = "first"
     partition_column: str = ""
 
 
 @dataclass(frozen=True)
 class CloneConfig:
     cdr3_similarity_threshold: float = 0.7
-    similarity_metric: str = "levenshtein"
-    v_j_level: str = "family"
-    algorithm: str = "all_pairs"
+    similarity_metric: str = "starter"
+    v_j_level: str = "gene"
+    algorithm: str = "bdive"
     length_tolerance: int = 0
     ighj6_length_tolerance: int = 1
     refine: bool = True

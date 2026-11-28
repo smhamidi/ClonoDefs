@@ -7,7 +7,7 @@ name = "clonodefs"
 version = "1.1.0"
 description = "Definition-aware B-cell repertoire analysis"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["Levenshtein>=0.25,<1"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

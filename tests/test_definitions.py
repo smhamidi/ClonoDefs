@@ -173,7 +173,7 @@ def test_similarity_membership_is_independent_of_abundance():
         }
 
     clone_config = CloneConfig(
-        cdr3_similarity_threshold=0.75, similarity_metric="hamming"
+        cdr3_similarity_threshold=0.75, similarity_metric="hamming", algorithm="all_pairs"
     )
     assert partition(assign_clones(rows, clone_config)) == partition(
         assign_clones(reweighted, clone_config)
@@ -206,7 +206,7 @@ def test_clone_partition_enforces_v_j_and_pairwise_threshold():
     d = seq("d", "AAAA", v="IGHV4-30*01")
     assigned = assign_clones(
         [a, b, c, d],
-        CloneConfig(cdr3_similarity_threshold=0.75, similarity_metric="hamming"),
+        CloneConfig(cdr3_similarity_threshold=0.75, similarity_metric="hamming", algorithm="all_pairs"),
     )
     assert assigned["a"] == assigned["b"]
     assert assigned["a"] != assigned["c"]
@@ -220,7 +220,7 @@ def test_assignment_does_not_depend_on_airr_row_order():
         seq("a", "AABB"),
         seq("c", "AAAA", v="IGHV4-30*01"),
     ]
-    config = CloneConfig(cdr3_similarity_threshold=0.75, similarity_metric="hamming")
+    config = CloneConfig(cdr3_similarity_threshold=0.75, similarity_metric="hamming", algorithm="all_pairs")
     assert assign_clones(rows, config) == assign_clones(list(reversed(rows)), config)
     clones = assign_clones(rows, config)
     assert (
@@ -257,3 +257,17 @@ def test_levenshtein_threshold_includes_an_exact_decimal_boundary():
     assert all_pairs_partition({"A" * 100, "A" * 93 + "C" * 7}, 0.93, "levenshtein") == [
         ["A" * 100, "A" * 93 + "C" * 7]
     ]
+
+
+def test_bdive_defaults_group_by_gene_and_use_each_cdr3_length():
+    rows = [seq("short", "AAAA"), seq("long", "AAAAA"), seq("other_gene", "AAAA", v="IGHV3-30*01")]
+    assert len(set(assign_clones(rows, CloneConfig()).values())) == 3
+    j6 = [replace(s, j_gene="IGHJ6", j_allele="IGHJ6*01") for s in rows[:2]]
+    assert len(set(assign_clones(j6, CloneConfig()).values())) == 1
+    assert len(set(assign_clones(j6, CloneConfig(ighj6_length_tolerance=0)).values())) == 2
+
+
+def test_partition_labels_bound_clones():
+    a = replace(seq("a"), partition="subject1")
+    b = replace(a, id="b", partition="subject2")
+    assert len(set(assign_clones([a, b], CloneConfig()).values())) == 2

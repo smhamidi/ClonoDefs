@@ -147,6 +147,7 @@ def read_airr(
     exclusions: list[Exclusion] = []
     seen: set[str] = set()
     exact_counts: Counter[str] = Counter()
+    exact_by_id: dict[str, str] = {}
     total = 0
     with _open_table(source) as handle:
         reader = csv.DictReader(handle, delimiter="\t")
@@ -160,6 +161,8 @@ def read_airr(
         required = {"sequence_id", "v_call", "j_call", "cdr3_aa"}
         if config.count_column:
             required.add(config.count_column)
+        if config.partition_column:
+            required.add(config.partition_column)
         absent = required - header
         if absent:
             raise ValueError(f"Missing AIRR columns: {', '.join(sorted(absent))}")
@@ -182,6 +185,15 @@ def read_airr(
             except (ValueError, TypeError):
                 exclusions.append(Exclusion(sid, "invalid_count"))
                 continue
+            aligned = row.get("sequence_alignment", "")
+            if config.reject_ambiguous_alignment and "N" in aligned.upper():
+                exclusions.append(Exclusion(sid, "unknown_base_in_alignment", "quality", total))
+                continue
+            if config.minimum_exact_nt_count > 1:
+                exact = (aligned if "sequence_alignment" in header else row.get("sequence", "")).upper()
+                exact_by_id[sid] = exact
+                if exact:
+                    exact_counts[exact] += count
             v_candidates = parse_calls(row.get("v_call", ""), "V")
             d_candidates = parse_calls(row.get("d_call", ""), "D")
             j_candidates = parse_calls(row.get("j_call", ""), "J")
@@ -194,15 +206,23 @@ def read_airr(
             v_allele, v_gene, v_family = parse_call(row.get("v_call", ""), "V")
             d_allele, _, _ = parse_call(row.get("d_call", ""), "D")
             j_allele, j_gene, j_family = parse_call(row.get("j_call", ""), "J")
-            cdr3 = (row.get("cdr3_aa") or "").strip().upper()
-            if not v_family or not j_family or not cdr3:
+            cdr3 = row.get("cdr3_aa", "").strip().upper().replace("#", ".")
+            if not v_family or not j_family or cdr3 in {"", "_"}:
                 exclusions.append(Exclusion(sid, "missing_v_j_or_cdr3"))
                 continue
-            if v_gene[:3] != j_gene[:3] or (d_allele and d_allele[:3] != v_gene[:3]):
+            if v_gene[:3] != j_gene[:3]:
                 exclusions.append(Exclusion(sid, "inconsistent_v_d_j_locus"))
                 continue
-            if not set(cdr3) <= AA:
+            if config.require_unambiguous_cdr3 and not set(cdr3) <= AA:
                 exclusions.append(Exclusion(sid, "invalid_cdr3_aa"))
+                continue
+            j_nt = row.get("j_sequence_alignment", "").strip().upper()
+            if config.require_j_alignment and "j_sequence_alignment" in header and j_nt in {"", "_"}:
+                exclusions.append(Exclusion(sid, "missing_j_alignment", "clone_eligibility", total))
+                continue
+            partition = row.get(config.partition_column, "").strip() if config.partition_column else ""
+            if config.partition_column and not partition:
+                exclusions.append(Exclusion(sid, "missing_partition_value", "clone_eligibility", total))
                 continue
             productive = boolean(row.get("productive", ""))
             if config.require_productive and productive is not True:
@@ -218,12 +238,6 @@ def read_airr(
                 for field in ("d2_call", "d3_call")
                 if row.get(field)
             )
-            if config.minimum_exact_nt_count > 1:
-                exact = (
-                    row.get("sequence_alignment") or row.get("sequence") or ""
-                ).upper()
-                if exact:
-                    exact_counts[exact] += count
             sequences.append(
                 Sequence(
                     sid,
@@ -251,23 +265,15 @@ def read_airr(
                     coordinate_nt=coordinate_nt,
                     aligned_nt=aligned_nt,
                     tree_nt_source=tree_nt_source,
-                    j_nt=row.get("j_sequence_alignment", "").upper(),
+                    j_nt=j_nt,
                     germline_nt=_ungapped_nt(row.get("germline_alignment", "")),
                     j_identity=_finite_number(row.get("j_identity", "")),
                     d_identity=_finite_number(row.get("d_identity", "")),
+                    partition=partition,
                     input_row=total,
                 )
             )
     if config.minimum_exact_nt_count > 1:
-        # The filter uses the literal alignment/sequence, before clone inference.
-        # Re-open to retain a stable ID -> exact sequence mapping without holding all AIRR columns.
-        exact_by_id: dict[str, str] = {}
-        with _open_table(source) as handle:
-            for row in csv.DictReader(handle, delimiter="\t"):
-                sid = (row.get("sequence_id") or "").strip()
-                exact_by_id[sid] = (
-                    row.get("sequence_alignment") or row.get("sequence") or ""
-                ).upper()
         retained = []
         for seq in sequences:
             exact = exact_by_id[seq.id]

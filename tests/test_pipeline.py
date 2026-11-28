@@ -21,6 +21,15 @@ from clonodefs.similarity import edit_distance
 from clonodefs.tree import distance, newick, pairwise_align, spanning_tree
 
 
+def input_config(**overrides):
+    options = {
+        "minimum_exact_nt_count": 1,
+        "require_unambiguous_cdr3": True,
+        "ambiguous_call_policy": "reject_cross_gene",
+    }
+    return InputConfig(**(options | overrides))
+
+
 def test_call_parsing_and_invalid_input(tmp_path):
     assert parse_call("Homsap IGHV4-38-2*01 F, or Homsap IGHV4-38-2*02 F", "V") == (
         "IGHV4-38-2*01",
@@ -32,7 +41,7 @@ def test_call_parsing_and_invalid_input(tmp_path):
         "sequence_id\tv_call\tj_call\tcdr3_aa\nA\tIGHV3-23*01\tIGHJ4*01\tAAAA\nA\tIGHV3-23*01\tIGHJ4*01\tAAAA\n"
     )
     with pytest.raises(ValueError, match="Duplicate sequence_id"):
-        read_airr(path, InputConfig(path=str(path)))
+        read_airr(path, input_config(path=str(path)))
 
 
 def test_cross_gene_call_policy_is_explicit(tmp_path):
@@ -46,13 +55,13 @@ def test_cross_gene_call_policy_is_explicit(tmp_path):
         "IGHV3-23*01",
         "IGHV3-30*01",
     )
-    rows, excluded, _ = read_airr(path, InputConfig(path=str(path)))
+    rows, excluded, _ = read_airr(path, input_config(path=str(path)))
     assert [row.id for row in rows] == ["b"]
     assert [(item.sequence_id, item.reason) for item in excluded] == [
         ("a", "ambiguous_v_or_j_gene")
     ]
     rows_first, excluded_first, _ = read_airr(
-        path, InputConfig(path=str(path), ambiguous_call_policy="first")
+        path, input_config(path=str(path), ambiguous_call_policy="first")
     )
     assert [row.id for row in rows_first] == ["a", "b"]
     assert excluded_first == []
@@ -64,7 +73,7 @@ def test_mixed_heavy_and_light_chain_calls_are_excluded(tmp_path):
     path.write_text(
         "sequence_id\tv_call\tj_call\tcdr3_aa\n" "a\tIGHV3-23*01\tIGKJ1*01\tAAAA\n"
     )
-    rows, exclusions, _ = read_airr(path, InputConfig(path=str(path)))
+    rows, exclusions, _ = read_airr(path, input_config(path=str(path)))
     assert rows == []
     assert [(item.sequence_id, item.reason) for item in exclusions] == [
         ("a", "inconsistent_v_d_j_locus")
@@ -92,7 +101,7 @@ def test_airr_coordinate_extraction_counts_and_filter(tmp_path):
         "b\tIGHV3-23*01\tIGHJ4*01\tAAAA\tNNACGTNN\t3\t6\t3\n"
         "c\tIGHV3-23*01\tIGHJ4*01\tAAAA\tNNACGANN\t3\t6\t1\n"
     )
-    config = InputConfig(path=str(path), count_column="reads", minimum_exact_nt_count=2)
+    config = input_config(path=str(path), count_column="reads", minimum_exact_nt_count=2)
     rows, excluded, stats = read_airr(path, config)
     assert [r.id for r in rows] == ["a", "b"]
     assert [r.vdj_nt for r in rows] == ["ACGT", "ACGT"]
@@ -112,7 +121,7 @@ def test_zip_ignores_macos_metadata_entry(tmp_path):
             "s1\tIGHV3-23*01\tIGHJ4*01\tAAAA\n",
         )
         handle.writestr("__MACOSX/._sample.tsv", "metadata")
-    rows, exclusions, _ = read_airr(archive, InputConfig(path=str(archive)))
+    rows, exclusions, _ = read_airr(archive, input_config(path=str(archive)))
     assert [r.id for r in rows] == ["s1"]
     assert exclusions == []
 
@@ -123,7 +132,7 @@ def test_clonotype_representative_exists_without_tree_sequence(tmp_path):
         "sequence_id\tv_call\tj_call\tcdr3_aa\n" "a\tIGHV3-23*01\tIGHJ4*01\tAAAA\n"
     )
     output = tmp_path / "result"
-    config = Config(input=InputConfig(path=str(source)), tree=TreeConfig(enabled=False))
+    config = Config(input=input_config(path=str(source)), tree=TreeConfig(enabled=False))
     run(config, source, output)
     with (output / "clonotypes.tsv").open() as handle:
         row = next(csv.DictReader(handle, delimiter="\t"))
@@ -206,7 +215,7 @@ def test_clone_tables_preserve_source_columns_and_definition_exclusions(
     result = tmp_path / "result"
     manifest = run(
         Config(
-            input=InputConfig(path=str(source)),
+            input=input_config(path=str(source)),
             clonotype=ClonotypeConfig(definition="L1"),
             tree=TreeConfig(enabled=False),
         ),
@@ -290,7 +299,7 @@ def test_source_assignment_column_is_retained_under_explicit_name(tmp_path):
     )
     result = tmp_path / "result"
     manifest = run(
-        Config(input=InputConfig(path=str(source)), tree=TreeConfig(enabled=False)),
+        Config(input=input_config(path=str(source)), tree=TreeConfig(enabled=False)),
         source,
         result,
     )
@@ -362,7 +371,7 @@ def test_real_airr_excerpt_end_to_end_all_definitions(tmp_path):
     source = Path(__file__).resolve().parents[1] / "data" / "example_airr.tsv"
     for method in ("L1", "L2", "L3", "L4", "L5"):
         base = Config(
-            input=InputConfig(path=str(source)), tree=TreeConfig(top_clones=1)
+            input=input_config(path=str(source)), tree=TreeConfig(top_clones=1)
         )
         config = replace(base, clonotype=replace(base.clonotype, definition=method))
         output = tmp_path / method
@@ -411,9 +420,9 @@ def test_vdj_extraction_distinguishes_imgt_and_airr_orientation(tmp_path):
         "forward\tIGHV3-23*01\tIGHJ4*01\tAAAA\tAACCTG\tF\t2\t5\tA.CCT\t\n"
         "reverse\tIGHV3-23*01\tIGHJ4*01\tAAAA\tCAGGTT\tT\t2\t5\tA.CCT\tcorrected\n"
     )
-    airr, _, _ = read_airr(source, InputConfig(source="airr"))
+    airr, _, _ = read_airr(source, input_config(source="airr"))
     assert [s.vdj_nt for s in airr] == ["ACCT", "ACCT"]
-    imgt, _, _ = read_airr(source, InputConfig(source="imgt"))
+    imgt, _, _ = read_airr(source, input_config(source="imgt"))
     assert [s.vdj_nt for s in imgt] == ["ACCT", "ACCT"]
     assert imgt[-1].coordinate_nt == ""
 
@@ -430,3 +439,23 @@ def test_per_definition_settings_are_loaded_from_toml(tmp_path):
     assert config.clonotype.metric == "hamming"
     assert config.clonotype.l4.similarity_threshold == 0.84
     assert config.root_method == "highest_v_identity"
+
+
+def test_default_filter_uses_starter_abundance_and_keeps_alternative_calls(tmp_path):
+    source = tmp_path / "starter.tsv"
+    source.write_text(
+        "sequence_id\tv_call\tj_call\tcdr3_aa\tsequence_alignment\tj_sequence_alignment\n"
+        + "".join(
+            f"keep{i}\tIGHV3-23*01, IGHV3-30*01\tIGHJ4*01\tAAAX\tACGT\tGG\n"
+            for i in range(4)
+        )
+        + "singleton\tIGHV3-23*01\tIGHJ4*01\tAAAA\tACGA\tGG\n"
+        + "unknown\tIGHV3-23*01\tIGHJ4*01\tAAAA\tANGT\tGG\n"
+    )
+    rows, excluded, _ = read_airr(source, InputConfig())
+    assert [row.id for row in rows] == [f"keep{i}" for i in range(4)]
+    assert all(row.v_gene == "IGHV3-23" and len(row.v_call_candidates) == 2 for row in rows)
+    assert {item.sequence_id: item.reason for item in excluded} == {
+        "singleton": "below_minimum_exact_nt_count",
+        "unknown": "unknown_base_in_alignment",
+    }

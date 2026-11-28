@@ -4,21 +4,34 @@ from __future__ import annotations
 
 from collections import defaultdict
 
+from .bdive import cluster_block
 from .config import CloneConfig, ClonotypeConfig
 from .model import Exclusion, Sequence
 from .similarity import all_pairs_partition
 
 
 def assign_clones(sequences: list[Sequence], config: CloneConfig) -> dict[str, str]:
-    """Partition by V/J call level then cluster distinct CDR3 AA strings."""
-    blocks: dict[tuple[str, str], list[Sequence]] = defaultdict(list)
+    return infer_clones(sequences, config)[0]
+
+
+def infer_clones(
+    sequences: list[Sequence], config: CloneConfig
+) -> tuple[dict[str, str], int, set[str]]:
+    """Assign clones and report initial groups and rows moved in refinement."""
+    blocks: dict[tuple[str, ...], list[Sequence]] = defaultdict(list)
     for seq in sequences:
-        v = seq.v_family if config.v_j_level == "family" else seq.v_gene
-        j = seq.j_family if config.v_j_level == "family" else seq.j_gene
-        blocks[(v, j)].append(seq)
+        blocks[(seq.partition, *_vj_key(seq, config.v_j_level))].append(seq)
     clusters: list[list[str]] = []
+    initial_count = 0
+    moved: set[str] = set()
     for key in sorted(blocks):
         block = blocks[key]
+        if config.algorithm == "bdive":
+            groups, count, moved_in_block = cluster_block(block, config)
+            clusters.extend([seq.id for seq in group] for group in groups)
+            initial_count += count
+            moved.update(moved_in_block)
+            continue
         by_cdr3: dict[str, list[str]] = defaultdict(list)
         for seq in block:
             by_cdr3[seq.cdr3_aa].append(seq.id)
@@ -26,9 +39,11 @@ def assign_clones(sequences: list[Sequence], config: CloneConfig) -> dict[str, s
             set(by_cdr3), config.cdr3_similarity_threshold, config.similarity_metric
         ):
             clusters.append([sid for cdr3 in group for sid in by_cdr3[cdr3]])
+            initial_count += 1
     weights = {seq.id: seq.count for seq in sequences}
     clusters.sort(key=lambda ids: (-sum(weights[sid] for sid in ids), min(ids)))
-    return {sid: f"C{i:06d}" for i, ids in enumerate(clusters, 1) for sid in ids}
+    assignment = {sid: f"C{i:06d}" for i, ids in enumerate(clusters, 1) for sid in ids}
+    return assignment, initial_count, moved
 
 
 def _vj_key(seq: Sequence, level: str) -> tuple[str, ...]:
@@ -54,6 +69,8 @@ def _l2_key(seq: Sequence, config: ClonotypeConfig) -> tuple[tuple[str, ...] | N
     calls.append(seq.j_call_candidates or (seq.j_allele,))
     if any(not options or "*" not in options[0] for options in calls):
         return None, "missing_imgt_allele"
+    if any(options[0][:3] != seq.locus for options in calls):
+        return None, "inconsistent_imgt_locus"
     if settings.ambiguous_alleles == "exclude" and any(
         len(set(options)) > 1 for options in calls
     ):
