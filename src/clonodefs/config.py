@@ -28,6 +28,7 @@ class CloneConfig:
     similarity_metric: str = "starter"
     v_j_level: str = "gene"
     algorithm: str = "bdive"
+    chunk_size: int = 250
     length_tolerance: int = 0
     ighj6_length_tolerance: int = 1
     refine: bool = True
@@ -149,9 +150,12 @@ class Config:
             "starter",
             "levenshtein",
             "hamming",
+            "alignment",
         )
         choices("clone.v_j_level", self.clone.v_j_level, "family", "gene", "allele")
         choices("clone.algorithm", self.clone.algorithm, "bdive", "all_pairs")
+        if self.clone.chunk_size < 1:
+            raise ValueError("clone.chunk_size must be positive")
         if (
             min(
                 self.clone.length_tolerance,
@@ -176,6 +180,7 @@ class Config:
                 presets.similarity_metric,
                 "levenshtein",
                 "hamming",
+                "alignment",
             )
         choices(
             "clonotype.l1.nucleotide_source",
@@ -226,6 +231,7 @@ class Config:
             presets.l4.similarity_metric,
             "levenshtein",
             "hamming",
+            "alignment",
         )
         threshold("clonotype.l5.similarity_threshold", presets.l5.similarity_threshold)
 

@@ -12,7 +12,6 @@ from .config import CloneConfig
 from .model import Sequence
 from .similarity import similarity
 
-CHUNK_SIZE = 250
 AMINO_ACID_ORDER = {aa: i for i, aa in enumerate("ACDEFGHIKLMNPQRSTVWY*.X")}
 
 
@@ -69,9 +68,11 @@ def _precluster(block: list[Sequence], config: CloneConfig) -> list[list[Sequenc
     )
     groups: list[list[str]] = []
     for strings in by_length.values():
-        for start in range(0, len(strings), CHUNK_SIZE):
+        for start in range(0, len(strings), config.chunk_size):
             unmerged = []
-            for cluster in _chunk_clusters(strings[start : start + CHUNK_SIZE], config):
+            for cluster in _chunk_clusters(
+                strings[start : start + config.chunk_size], config
+            ):
                 seed = cluster.strings[0]
                 best_index = None
                 best_score = config.cdr3_similarity_threshold

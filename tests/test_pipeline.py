@@ -686,3 +686,23 @@ def test_unavailable_muscle_preserves_completed_assignments(tmp_path):
     assert manifest["clonotype_count"] == 1
     assert manifest["trees"][0]["status"] == "missing_alignment_tool"
     assert "MUSCLE was unavailable" in (out / "run_report.md").read_text()
+
+
+def test_default_clone_path_allows_l4_but_not_l5_to_join_different_lengths(tmp_path):
+    source = tmp_path / "ighj6.tsv"
+    source.write_text(
+        "sequence_id\tv_call\tj_call\tcdr3_aa\n"
+        "a\tIGHV3-23*01\tIGHJ6*01\tAAAAA\n"
+        "b\tIGHV3-23*01\tIGHJ6*01\tAAAA\n"
+    )
+    config = Config(
+        input=input_config(path=str(source)), tree=TreeConfig(enabled=False)
+    )
+    for level, number in (("L4", 1), ("L5", 2)):
+        manifest = run(
+            replace(config, clonotype=replace(config.clonotype, definition=level)),
+            source,
+            tmp_path / level,
+        )
+        assert manifest["clone_count"] == 1
+        assert manifest["clonotype_count"] == number

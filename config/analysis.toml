@@ -1,4 +1,4 @@
-# Paths are relative to this file. Select one clonotype definition per run.
+# The input path is relative to this file. Select one clonotype definition per run.
 [input]
 path = "../data/example_airr.tsv"
 source = "auto"                      # auto, imgt, or airr
@@ -15,7 +15,8 @@ ambiguous_call_policy = "first"       # first, or reject_cross_gene
 algorithm = "bdive"                   # bdive consensus clustering, or all_pairs
 v_j_level = "gene"                    # family, gene, or allele
 cdr3_similarity_threshold = 0.70
-similarity_metric = "starter"         # starter, hamming, or levenshtein
+similarity_metric = "starter"         # starter, hamming, levenshtein, or alignment
+chunk_size = 250                      # Distinct CDR3s per consensus clustering batch
 length_tolerance = 0
 ighj6_length_tolerance = 1
 refine = true                         # B-DIVE refinement operates within the V/J groups
@@ -42,7 +43,7 @@ v_j_level = "family"                   # family, gene, allele, or cdr3_only
 
 [clonotype.l4]
 similarity_threshold = 0.80
-similarity_metric = "levenshtein"      # Or hamming
+similarity_metric = "levenshtein"      # Or hamming or alignment
 
 [clonotype.l5]
 similarity_threshold = 0.80            # Always compares equal-length CDR3s position by position

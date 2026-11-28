@@ -57,6 +57,7 @@ METRICS = {
     "starter": "B-DIVE similarity (positional identity for equal lengths)",
     "hamming": "Hamming (comparison at the same positions)",
     "levenshtein": "Levenshtein (substitutions, insertions and deletions)",
+    "alignment": "global alignment identity (matching residues divided by alignment columns)",
 }
 
 TREE_STATES = {
@@ -145,6 +146,9 @@ def _policy_notes(config: Config, data: InputData) -> list[str]:
     if clone.algorithm == "bdive":
         notes.append(
             f"- Allowed a CDR3 length difference of up to {clone.length_tolerance} for ordinary J calls and {clone.ighj6_length_tolerance} for IGHJ6."
+        )
+        notes.append(
+            f"- Built consensus clusters in batches of up to {clone.chunk_size:,} distinct CDR3s per length."
         )
     if presets.definition == "L1":
         source = {
@@ -236,6 +240,13 @@ def write_report(
         lines.append(
             f"{trace['input_rows_without_valid_count']:,} rows had no valid read count. The table above counts rows."
         )
+    if config.input.count_column:
+        known_reads = trace["stages"][0]["known_reads_entered"]
+        lines.append(
+            f"Valid counts represented {known_reads:,} reads. "
+            f"{manifest['eligible_read_count']:,} reads entered clone assignment and "
+            f"{manifest['qualified_clonotype_read_count']:,} received clonotype assignments."
+        )
     if trace["generated_or_disambiguated_ids"]:
         lines.append(
             f"The pipeline generated or disambiguated {trace['generated_or_disambiguated_ids']:,} analysis IDs. The original IDs are in the source export."
@@ -281,15 +292,16 @@ def write_report(
             "most_abundant_clonotype": "the representative of the most abundant clonotype",
             "highest_v_identity": "the representative with the highest V identity",
         }[config.root_method]
-        alignment = (
-            "MUSCLE multiple alignment"
-            if config.tree.alignment == "muscle"
-            else "built-in sequence comparison"
-        )
+        if config.tree.distance_metric == "levenshtein":
+            comparison = "pairwise Levenshtein edit distance"
+        elif config.tree.alignment == "muscle":
+            comparison = "Hamming distance on the MUSCLE multiple alignment"
+        else:
+            comparison = "Hamming distance on equal-length nucleotide sequences"
         lines.extend(
             [
                 f"Requested trees for up to {config.tree.top_clones} clones and {config.tree.max_clonotypes_per_clone} clonotypes per clone.",
-                f"The selected root is {root_style}. Distances use {METRICS[config.tree.distance_metric]} with {alignment}.",
+                f"The selected root is {root_style}. Tree edges use {comparison}.",
                 "",
             ]
         )

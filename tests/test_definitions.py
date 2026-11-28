@@ -293,3 +293,10 @@ def test_partition_labels_bound_clones():
     a = replace(seq("a"), partition="subject1")
     b = replace(a, id="b", partition="subject2")
     assert len(set(assign_clones([a, b], CloneConfig()).values())) == 2
+
+
+def test_alignment_similarity_uses_the_number_of_alignment_columns():
+    a, b = "ACG", "CGA"
+    assert similarity(a, b, "alignment") == similarity(b, a, "alignment") == 0.5
+    assert similarity(a, b, "levenshtein") == 1 / 3
+    assert similarity(a, b, "hamming") == 0

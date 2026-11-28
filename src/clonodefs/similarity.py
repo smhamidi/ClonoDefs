@@ -1,7 +1,7 @@
 """CDR3 similarity with explicit normalization and length behavior."""
 
 from Levenshtein import distance as edit_distance
-from Levenshtein import hamming
+from Levenshtein import editops, hamming
 
 
 def similarity(a: str, b: str, metric: str) -> float:
@@ -27,6 +27,11 @@ def similarity(a: str, b: str, metric: str) -> float:
     if metric == "levenshtein":
         length = max(len(a), len(b))
         return (length - edit_distance(a, b)) / length
+    if metric == "alignment":
+        first, second = sorted((a, b))
+        edits = editops(first, second)
+        columns = len(first) + sum(operation == "insert" for operation, _, _ in edits)
+        return (columns - len(edits)) / columns
     raise ValueError(f"Unknown similarity metric: {metric}")
 
 
