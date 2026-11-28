@@ -1,4 +1,4 @@
-"""Single reproducible analysis path from AIRR table to research outputs."""
+"""Run one analysis and write its results and provenance atomically."""
 
 from __future__ import annotations
 
@@ -6,33 +6,252 @@ from collections import Counter, defaultdict
 import csv
 import hashlib
 import json
+import logging
 from pathlib import Path
 import shutil
 import tempfile
 
 from . import __version__
+from .audit import REASONS, stage_totals, write_report
 from .config import Config
-from .grouping import assign_clones, assign_clonotypes
-from .io import read_airr, write_clone_tables
-from .model import Exclusion, Sequence
+from .grouping import assign_clonotypes, infer_clones
+from .io import InputData, read_input, write_clone_tables
+from .model import Sequence
 from .tree import Edge, choose_representatives, newick, pairwise_align, spanning_tree
 
+LOG = logging.getLogger(__name__)
 
-def _write_tsv(path: Path, fields: list[str], records) -> None:
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(
-            handle, fieldnames=fields, delimiter="\t", lineterminator="\n"
-        )
+SEQUENCE_FIELDS = (
+    "v_allele", "d_allele", "j_allele", "v_gene", "j_gene", "v_family", "j_family",
+    "locus", "v_call_candidates", "d_call_candidates", "j_call_candidates",
+    "cdr3_aa", "junction_aa", "vj_in_frame", "productive", "v_identity", "vdj_nt",
+    "tree_nt", "vdj_source", "tree_nt_source", "complete_vdj", "partition",
+)
+ASSIGNMENT_FIELDS = (
+    "input_row", "source_sequence_id", "sequence_id", "id_status", "count",
+    "exact_nt_count", "initial_clone_id", "clone_id", "refinement_moved",
+    "clonotype_id", "status", "stopped_at", "reason", "explanation",
+    *SEQUENCE_FIELDS,
+)
+STAGE_FIELDS = (
+    "stage", "description", "rows_entered", "rows_continuing", "rows_excluded",
+    "known_reads_entered", "known_reads_continuing", "known_reads_excluded", "reasons",
+)
+
+
+def _write_tsv(path: Path, fields, records) -> None:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t", lineterminator="\n")
         writer.writeheader()
         writer.writerows(records)
 
 
 def _digest(path: Path) -> str:
-    hash_ = hashlib.sha256()
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            hash_.update(chunk)
-    return hash_.hexdigest()
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _annotation_value(value):
+    if isinstance(value, tuple):
+        return ";".join(value)
+    if isinstance(value, bool):
+        return str(value).lower()
+    return value
+
+
+def _assignment_rows(data, inference, clonotype_by_id, exclusions):
+    sequences = {seq.id: seq for seq in data.sequences}
+    by_row = {exclusion.input_row: exclusion for exclusion in exclusions}
+    for row in data.rows:
+        seq = sequences.get(row.id)
+        stopped = by_row.get(row.number)
+        clone = inference.final.get(row.id, "")
+        clonotype = clonotype_by_id.get(row.id, "")
+        status = "assigned" if clonotype else "clone_only" if clone else "unassigned"
+        annotations = (
+            {field: _annotation_value(getattr(seq, field)) for field in SEQUENCE_FIELDS}
+            if seq else {}
+        )
+        yield {
+            "input_row": row.number,
+            "source_sequence_id": row.source_id,
+            "sequence_id": row.id,
+            "id_status": row.id_status,
+            "count": row.count,
+            "exact_nt_count": row.exact_count,
+            "initial_clone_id": inference.initial.get(row.id, ""),
+            "clone_id": clone,
+            "refinement_moved": "true" if row.id in inference.refined_ids else "false" if clone else "",
+            "clonotype_id": clonotype,
+            "status": status,
+            "stopped_at": stopped.stage if stopped else "",
+            "reason": stopped.reason if stopped else "",
+            "explanation": REASONS[stopped.reason] if stopped else "",
+            **annotations,
+        }
+
+
+def _write_group_summaries(
+    output, clone_members, clonotype_members, qualified_reads, reps, tree_reps
+) -> None:
+    clone_counts = {clone: sum(seq.count for seq in members) for clone, members in clone_members.items()}
+    type_counts = {clonotype: sum(seq.count for seq in members) for clonotype, members in clonotype_members.items()}
+    by_clone = Counter(clonotype.split("_T", 1)[0] for clonotype in clonotype_members)
+    total = sum(clone_counts.values())
+    _write_tsv(
+        output / "clones.tsv",
+        ("clone_id", "sequence_rows", "read_count", "fraction_of_eligible_reads", "clonotype_count", "v_family", "j_family", "partition"),
+        (
+            {
+                "clone_id": clone,
+                "sequence_rows": len(members),
+                "read_count": clone_counts[clone],
+                "fraction_of_eligible_reads": f"{clone_counts[clone] / total:.8f}",
+                "clonotype_count": by_clone[clone],
+                "v_family": members[0].v_family,
+                "j_family": members[0].j_family,
+                "partition": members[0].partition,
+            }
+            for clone, members in sorted(clone_members.items(), key=lambda item: (-clone_counts[item[0]], item[0]))
+        ),
+    )
+    _write_tsv(
+        output / "clonotypes.tsv",
+        (
+            "clonotype_id", "clone_id", "sequence_rows", "read_count",
+            "fraction_of_qualified_clone_reads", "representative_id", "representative_cdr3_aa",
+            "tree_representative_id",
+        ),
+        (
+            {
+                "clonotype_id": clonotype,
+                "clone_id": (clone := clonotype.split("_T", 1)[0]),
+                "sequence_rows": len(members),
+                "read_count": type_counts[clonotype],
+                "fraction_of_qualified_clone_reads": f"{type_counts[clonotype] / qualified_reads[clone]:.8f}",
+                "representative_id": reps[clonotype].id,
+                "representative_cdr3_aa": reps[clonotype].cdr3_aa,
+                "tree_representative_id": tree_reps[clonotype].id if clonotype in tree_reps else "",
+            }
+            for clonotype, members in sorted(clonotype_members.items(), key=lambda item: (-type_counts[item[0]], item[0]))
+        ),
+    )
+
+
+def _produce(config: Config, input_path: Path, output: Path) -> dict:
+    LOG.info("Reading %s and applying the configured input checks", input_path.name)
+    input_sha256 = _digest(input_path)
+    data = read_input(input_path, config.input)
+    sequences = data.sequences
+    LOG.info("%s of %s input rows can enter clone assignment", f"{len(sequences):,}", f"{len(data.rows):,}")
+    inference = infer_clones(sequences, config.clone)
+    clone_by_id = inference.final
+    LOG.info("Assigning clonotypes with preset %s", config.clonotype.definition)
+    clonotype_by_id, definition_exclusions = assign_clonotypes(
+        sequences, clone_by_id, config.clonotype
+    )
+    exclusions = sorted([*data.exclusions, *definition_exclusions], key=lambda item: item.input_row)
+    clone_members: dict[str, list[Sequence]] = defaultdict(list)
+    clonotype_members: dict[str, list[Sequence]] = defaultdict(list)
+    qualified_reads = Counter()
+    for seq in sequences:
+        clone = clone_by_id[seq.id]
+        clone_members[clone].append(seq)
+        if clonotype := clonotype_by_id.get(seq.id):
+            clonotype_members[clonotype].append(seq)
+            qualified_reads[clone] += seq.count
+
+    _write_tsv(output / "assignments.tsv", ASSIGNMENT_FIELDS, _assignment_rows(data, inference, clonotype_by_id, exclusions))
+    reps = choose_representatives(
+        sequences,
+        clonotype_by_id,
+        prefer_v_identity=(
+            config.clonotype.definition == "L2"
+            and config.clonotype.l2.representative == "highest_v_identity"
+        ),
+    )
+    tree_reps = choose_representatives(sequences, clonotype_by_id, require_tree_nt=True)
+    _write_group_summaries(output, clone_members, clonotype_members, qualified_reads, reps, tree_reps)
+    _write_tsv(
+        output / "excluded.tsv",
+        ("input_row", "source_sequence_id", "sequence_id", "stage", "reason", "explanation"),
+        (
+            {
+                "input_row": exclusion.input_row,
+                "source_sequence_id": data.rows[exclusion.input_row - 1].source_id,
+                "sequence_id": exclusion.sequence_id,
+                "stage": exclusion.stage,
+                "reason": exclusion.reason,
+                "explanation": REASONS[exclusion.reason],
+            }
+            for exclusion in exclusions
+        ),
+    )
+    LOG.info("Writing clone and unassigned exports for all %s input rows", f"{len(data.rows):,}")
+    source_columns, exported_columns, renamed_columns = write_clone_tables(
+        input_path, output / "clones", data.rows, clone_by_id, clonotype_by_id
+    )
+    if _digest(input_path) != input_sha256:
+        raise ValueError("Input file changed during analysis")
+
+    LOG.info("Checking distance tree settings and available sequences")
+    tree_summary = _write_trees(config, output, clone_members, clonotype_members, tree_reps)
+    stages = stage_totals(data, exclusions)
+    _write_tsv(
+        output / "stages.tsv",
+        STAGE_FIELDS,
+        ({**stage, "reasons": json.dumps(stage["reasons"], sort_keys=True)} for stage in stages),
+    )
+    manifest = {
+        "software": "clonodefs",
+        "version": __version__,
+        "input_path": str(input_path.resolve()),
+        "input_sha256": input_sha256,
+        "input_source": data.source,
+        "config": config.as_dict(),
+        "input_stats": data.stats,
+        "eligible_read_count": sum(seq.count for seq in sequences),
+        "qualified_clonotype_read_count": sum(qualified_reads.values()),
+        "eligible_locus_rows": dict(sorted(Counter(seq.locus for seq in sequences).items())),
+        "eligible_ambiguous_call_rows": {
+            segment: sum(len(getattr(seq, f"{segment}_call_candidates")) > 1 for seq in sequences)
+            for segment in ("v", "d", "j")
+        },
+        "clone_count": len(clone_members),
+        "clonotype_count": len(clonotype_members),
+        "clone_tables": {
+            "directory": "clones",
+            "file_pattern": "{clone_id}.tsv",
+            "file_count": len(clone_members),
+            "row_count": len(sequences),
+            "unassigned_file": "unassigned.tsv",
+            "unassigned_rows": len(data.rows) - len(sequences),
+            "source_columns": source_columns,
+            "exported_columns": exported_columns,
+            "source_column_renames": renamed_columns,
+            "appended_columns": ["input_row", "clone_id", "clonotype_id"],
+        },
+        "exclusion_reasons": dict(sorted(Counter(item.reason for item in exclusions).items())),
+        "trace": {
+            "initial_clone_count": len(set(inference.initial.values())),
+            "refined_rows": len(inference.refined_ids),
+            "clonotype_rows": len(clonotype_by_id),
+            "generated_or_disambiguated_ids": sum(row.id_status != "original" for row in data.rows),
+            "input_rows_without_valid_count": sum(row.count is None for row in data.rows),
+            "stages": stages,
+        },
+        "similarity_grouping": {
+            "clones": config.clone.algorithm,
+            "clonotypes": "lexical first-fit all-pairs" if config.clonotype.definition in {"L4", "L5"} else "exact keys",
+        },
+        "tree_method": "rooted minimum spanning tree of observed representatives",
+        "trees": tree_summary,
+    }
+    (output / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    write_report(output / "run_report.md", input_path, config, data, manifest)
+    LOG.info("Finished with %s clones and %s clonotypes. See run_report.md in the output directory.",
+             f"{len(clone_members):,}", f"{len(clonotype_members):,}")
+    return manifest
 
 
 def _edge_alignment_rows(
@@ -56,166 +275,7 @@ def _edge_alignment_rows(
         }
 
 
-def _produce(config: Config, input_path: Path, output: Path) -> dict:
-    input_sha256 = _digest(input_path)
-    sequences, exclusions, stats = read_airr(input_path, config.input)
-    if not sequences:
-        raise ValueError("No sequences remain after input validation")
-    clone_by_id = assign_clones(sequences, config.clone)
-    clonotype_by_id, method_exclusions = assign_clonotypes(
-        sequences, clone_by_id, config.clonotype
-    )
-    exclusions.extend(method_exclusions)
-    if not clonotype_by_id:
-        raise ValueError(
-            f"No sequences qualify for {config.clonotype.definition}; see definition requirements"
-        )
-    by_id = {s.id: s for s in sequences}
-    clone_members: dict[str, list[Sequence]] = defaultdict(list)
-    clonotype_members: dict[str, list[Sequence]] = defaultdict(list)
-    for seq in sequences:
-        clone_members[clone_by_id[seq.id]].append(seq)
-        if seq.id in clonotype_by_id:
-            clonotype_members[clonotype_by_id[seq.id]].append(seq)
-    total_count = sum(seq.count for seq in sequences)
-    qualified_count = sum(by_id[sid].count for sid in clonotype_by_id)
-    _write_tsv(
-        output / "assignments.tsv",
-        [
-            "sequence_id",
-            "count",
-            "clone_id",
-            "clonotype_id",
-            "v_allele",
-            "d_allele",
-            "j_allele",
-            "v_gene",
-            "j_gene",
-            "v_family",
-            "j_family",
-            "locus",
-            "v_call_candidates",
-            "d_call_candidates",
-            "j_call_candidates",
-            "cdr3_aa",
-            "junction_aa",
-            "vj_in_frame",
-            "productive",
-            "v_identity",
-            "vdj_nt",
-            "tree_nt",
-        ],
-        (
-            {
-                "sequence_id": seq.id,
-                "count": seq.count,
-                "clone_id": clone_by_id[seq.id],
-                "clonotype_id": clonotype_by_id.get(seq.id, ""),
-                "v_allele": seq.v_allele,
-                "d_allele": seq.d_allele,
-                "j_allele": seq.j_allele,
-                "v_gene": seq.v_gene,
-                "j_gene": seq.j_gene,
-                "v_family": seq.v_family,
-                "j_family": seq.j_family,
-                "locus": seq.locus,
-                "v_call_candidates": ";".join(seq.v_call_candidates),
-                "d_call_candidates": ";".join(seq.d_call_candidates),
-                "j_call_candidates": ";".join(seq.j_call_candidates),
-                "cdr3_aa": seq.cdr3_aa,
-                "junction_aa": seq.junction_aa,
-                "vj_in_frame": (
-                    "" if seq.vj_in_frame is None else str(seq.vj_in_frame).lower()
-                ),
-                "productive": (
-                    "" if seq.productive is None else str(seq.productive).lower()
-                ),
-                "v_identity": "" if seq.v_identity is None else seq.v_identity,
-                "vdj_nt": seq.vdj_nt,
-                "tree_nt": seq.tree_nt,
-            }
-            for seq in sorted(sequences, key=lambda s: s.id)
-        ),
-    )
-    reps = choose_representatives(
-        sequences,
-        clonotype_by_id,
-        prefer_v_identity=(
-            config.clonotype.definition == "L2"
-            and config.clonotype.l2.representative == "highest_v_identity"
-        ),
-    )
-    tree_reps = choose_representatives(sequences, clonotype_by_id, require_tree_nt=True)
-    _write_tsv(
-        output / "clones.tsv",
-        [
-            "clone_id",
-            "sequence_rows",
-            "read_count",
-            "fraction_of_eligible_reads",
-            "clonotype_count",
-            "v_family",
-            "j_family",
-        ],
-        (
-            {
-                "clone_id": clone,
-                "sequence_rows": len(members),
-                "read_count": sum(s.count for s in members),
-                "fraction_of_eligible_reads": f"{sum(s.count for s in members) / total_count:.8f}",
-                "clonotype_count": sum(
-                    t.startswith(clone + "_T") for t in clonotype_members
-                ),
-                "v_family": members[0].v_family,
-                "j_family": members[0].j_family,
-            }
-            for clone, members in sorted(
-                clone_members.items(), key=lambda x: (-sum(s.count for s in x[1]), x[0])
-            )
-        ),
-    )
-    _write_tsv(
-        output / "clonotypes.tsv",
-        [
-            "clonotype_id",
-            "clone_id",
-            "sequence_rows",
-            "read_count",
-            "fraction_of_qualified_clone_reads",
-            "representative_id",
-            "representative_cdr3_aa",
-            "tree_representative_id",
-        ],
-        (
-            {
-                "clonotype_id": t,
-                "clone_id": t.split("_T")[0],
-                "sequence_rows": len(members),
-                "read_count": sum(s.count for s in members),
-                "fraction_of_qualified_clone_reads": f"{sum(s.count for s in members) / sum(s.count for s in clone_members[t.split('_T')[0]] if s.id in clonotype_by_id):.8f}",
-                "representative_id": reps[t].id,
-                "representative_cdr3_aa": reps[t].cdr3_aa,
-                "tree_representative_id": tree_reps[t].id if t in tree_reps else "",
-            }
-            for t, members in sorted(
-                clonotype_members.items(),
-                key=lambda x: (-sum(s.count for s in x[1]), x[0]),
-            )
-        ),
-    )
-    _write_tsv(
-        output / "excluded.tsv",
-        ["sequence_id", "reason"],
-        (
-            {"sequence_id": x.sequence_id, "reason": x.reason}
-            for x in sorted(exclusions, key=lambda x: (x.sequence_id, x.reason))
-        ),
-    )
-    source_columns, exported_columns, renamed_columns = write_clone_tables(
-        input_path, output / "clones", clone_by_id, clonotype_by_id
-    )
-    if _digest(input_path) != input_sha256:
-        raise ValueError("Input file changed during analysis")
+def _write_trees(config, output, clone_members, clonotype_members, tree_reps):
     tree_summary = []
     if config.tree.enabled and config.tree.top_clones:
         tree_dir = output / "trees"
@@ -288,47 +348,7 @@ def _produce(config: Config, input_path: Path, output: Path) -> dict:
                     "clonotypes_without_tree_sequence": missing_representatives,
                 }
             )
-    manifest = {
-        "software": "clonodefs",
-        "version": __version__,
-        "input_path": str(input_path.resolve()),
-        "input_sha256": input_sha256,
-        "config": config.as_dict(),
-        "input_stats": stats,
-        "eligible_read_count": total_count,
-        "qualified_clonotype_read_count": qualified_count,
-        "eligible_locus_rows": dict(
-            sorted(Counter(seq.locus for seq in sequences).items())
-        ),
-        "eligible_ambiguous_call_rows": {
-            segment: sum(
-                len(getattr(seq, f"{segment}_call_candidates")) > 1 for seq in sequences
-            )
-            for segment in ("v", "d", "j")
-        },
-        "clone_count": len(clone_members),
-        "clonotype_count": len(clonotype_members),
-        "clone_tables": {
-            "directory": "clones",
-            "file_pattern": "{clone_id}.tsv",
-            "file_count": len(clone_members),
-            "row_count": len(sequences),
-            "source_columns": source_columns,
-            "exported_columns": exported_columns,
-            "source_column_renames": renamed_columns,
-            "appended_columns": ["clone_id", "clonotype_id"],
-        },
-        "exclusion_reasons": dict(
-            sorted(Counter(x.reason for x in exclusions).items())
-        ),
-        "similarity_grouping": "lexical first-fit all-pairs partition on distinct CDR3 AA; abundance-independent membership",
-        "tree_method": "direct pairwise unit-cost nucleotide edit distance; rooted minimum spanning tree; optimal pairwise edge alignments",
-        "trees": tree_summary,
-    }
-    (output / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n"
-    )
-    return manifest
+    return tree_summary
 
 
 def run(config: Config, input_path: Path, output: Path) -> dict:

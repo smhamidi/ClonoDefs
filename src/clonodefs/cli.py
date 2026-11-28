@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
+import logging
 from pathlib import Path
 import sys
 
 from .config import load_config
-from .grouping import definition_key
-from .io import read_airr
+from .grouping import definition_evidence
+from .io import read_input
 from .pipeline import run
 
 
@@ -21,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("config", type=Path)
         if command == "run":
             p.add_argument("--output", type=Path, required=True)
+            p.add_argument("--quiet", action="store_true", help="show only the final result and errors")
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)
@@ -30,31 +33,32 @@ def main(argv: list[str] | None = None) -> int:
         if not input_path.is_file():
             raise FileNotFoundError(input_path)
         if args.command == "validate":
-            sequences, _, stats = read_airr(input_path, config.input)
-            if not sequences:
-                raise ValueError("No sequences remain after input validation")
-            qualified = sum(
-                definition_key(seq, config.clonotype) is not None
-                for seq in sequences
-            )
-            if not qualified:
-                raise ValueError(
-                    f"No sequences qualify for {config.clonotype.definition}"
-                )
+            data = read_input(input_path, config.input)
+            reasons = Counter(exclusion.reason for exclusion in data.exclusions)
+            qualified = 0
+            for seq in data.sequences:
+                key, reason = definition_evidence(seq, config.clonotype)
+                if key is None:
+                    reasons[reason] += 1
+                else:
+                    qualified += 1
             print(
                 json.dumps(
                     {
                         "valid": True,
                         "input": str(input_path.resolve()),
-                        "input_stats": stats,
+                        "input_stats": data.stats,
                         "definition": config.clonotype.definition,
                         "definition_qualified_rows": qualified,
+                        "exclusion_reasons": reasons,
                         "config": config.as_dict(),
                     },
                     indent=2,
                 )
             )
         else:
+            if not args.quiet:
+                logging.basicConfig(level=logging.INFO, format="%(message)s")
             manifest = run(config, input_path, args.output)
             print(
                 json.dumps(
@@ -63,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
                         "clone_count": manifest["clone_count"],
                         "clonotype_count": manifest["clonotype_count"],
                         "clone_tables": str(args.output.resolve() / "clones"),
+                        "report": str(args.output.resolve() / "run_report.md"),
                     }
                 )
             )

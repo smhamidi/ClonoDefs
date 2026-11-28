@@ -15,7 +15,7 @@ from clonodefs.config import (
     TreeConfig,
     load_config,
 )
-from clonodefs.io import parse_call, parse_calls, read_airr, write_clone_tables
+from clonodefs.io import InputRow, parse_call, parse_calls, read_airr, write_clone_tables
 from clonodefs.pipeline import run
 from clonodefs.similarity import edit_distance
 from clonodefs.tree import distance, newick, pairwise_align, spanning_tree
@@ -40,8 +40,9 @@ def test_call_parsing_and_invalid_input(tmp_path):
     path.write_text(
         "sequence_id\tv_call\tj_call\tcdr3_aa\nA\tIGHV3-23*01\tIGHJ4*01\tAAAA\nA\tIGHV3-23*01\tIGHJ4*01\tAAAA\n"
     )
-    with pytest.raises(ValueError, match="Duplicate sequence_id"):
-        read_airr(path, input_config(path=str(path)))
+    records, exclusions, _ = read_airr(path, input_config(path=str(path)))
+    assert [row.id for row in records] == ["A", "A [row 2]"]
+    assert exclusions == []
 
 
 def test_cross_gene_call_policy_is_explicit(tmp_path):
@@ -76,7 +77,7 @@ def test_mixed_heavy_and_light_chain_calls_are_excluded(tmp_path):
     rows, exclusions, _ = read_airr(path, input_config(path=str(path)))
     assert rows == []
     assert [(item.sequence_id, item.reason) for item in exclusions] == [
-        ("a", "inconsistent_v_d_j_locus")
+        ("a", "inconsistent_v_j_locus")
     ]
 
 
@@ -227,10 +228,12 @@ def test_clone_tables_preserve_source_columns_and_definition_exclusions(
         "file_pattern": "{clone_id}.tsv",
         "file_count": 2,
         "row_count": 3,
+        "unassigned_file": "unassigned.tsv",
+        "unassigned_rows": 1,
         "source_columns": original_columns,
-        "exported_columns": original_columns + ["clone_id", "clonotype_id"],
+        "exported_columns": original_columns + ["input_row", "clone_id", "clonotype_id"],
         "source_column_renames": {},
-        "appended_columns": ["clone_id", "clonotype_id"],
+        "appended_columns": ["input_row", "clone_id", "clonotype_id"],
     }
     with (result / "assignments.tsv").open() as handle:
         assignments = {
@@ -241,7 +244,7 @@ def test_clone_tables_preserve_source_columns_and_definition_exclusions(
     for clone_file in sorted((result / "clones").glob("*.tsv")):
         with clone_file.open(newline="") as handle:
             reader = csv.DictReader(handle, delimiter="\t")
-            assert reader.fieldnames == original_columns + ["clone_id", "clonotype_id"]
+            assert reader.fieldnames == original_columns + ["input_row", "clone_id", "clonotype_id"]
             for exported in reader:
                 sid = exported["sequence_id"]
                 exported_ids.append(sid)
@@ -278,11 +281,15 @@ def test_clone_export_handles_more_clones_than_open_file_limit(tmp_path):
         for round_ in range(2)
         for index in range(70)
     }
+    records = [
+        InputRow(number, sid, sid, 1)
+        for number, sid in enumerate(clones, 1)
+    ]
     source_fields, exported_fields, renames = write_clone_tables(
-        source, tmp_path / "clones", clones, {}, max_open_files=3
+        source, tmp_path / "clones", records, clones, {}, max_open_files=3
     )
     assert source_fields == ["sequence_id", "extra"]
-    assert exported_fields == ["sequence_id", "extra", "clone_id", "clonotype_id"]
+    assert exported_fields == ["sequence_id", "extra", "input_row", "clone_id", "clonotype_id"]
     assert renames == {}
     assert len(list((tmp_path / "clones").glob("*.tsv"))) == 70
     with (tmp_path / "clones" / "C000069.tsv").open() as handle:
@@ -380,14 +387,14 @@ def test_real_airr_excerpt_end_to_end_all_definitions(tmp_path):
         assert manifest["clonotype_count"] > 0
         with (output / "assignments.tsv").open() as handle:
             rows = list(csv.DictReader(handle, delimiter="\t"))
-        assert len(rows) == manifest["input_stats"]["eligible_rows"]
+        assert len(rows) == manifest["input_stats"]["input_rows"]
         clone_files = list((output / "clones").glob("C*.tsv"))
         assert len(clone_files) == manifest["clone_count"]
         exported_rows = 0
         for path in clone_files:
             with path.open() as handle:
                 exported_rows += sum(1 for _ in csv.DictReader(handle, delimiter="\t"))
-        assert exported_rows == len(rows)
+        assert exported_rows == manifest["input_stats"]["eligible_rows"]
         assert sum(bool(r["clonotype_id"]) for r in rows) + sum(
             manifest["exclusion_reasons"].get(k, 0)
             for k in (
@@ -397,10 +404,12 @@ def test_real_airr_excerpt_end_to_end_all_definitions(tmp_path):
                 "missing_imgt_anchors",
                 "junction_frame_not_confirmed",
                 "inconsistent_junction_cdr3",
+                "inconsistent_imgt_locus",
+                "unconfirmed_vdj_coverage",
                 "ambiguous_imgt_allele",
                 "missing_d_allele",
             )
-        ) == len(rows)
+        ) == manifest["input_stats"]["eligible_rows"]
         assert (output / "manifest.json").is_file()
         assert (
             json.loads((output / "manifest.json").read_text())["config"]["clonotype"][
@@ -459,3 +468,63 @@ def test_default_filter_uses_starter_abundance_and_keeps_alternative_calls(tmp_p
         "singleton": "below_minimum_exact_nt_count",
         "unknown": "unknown_base_in_alignment",
     }
+
+
+def test_audit_preserves_every_row_even_if_no_clonotypes_qualify(tmp_path):
+    source = tmp_path / "mixed.tsv"
+    source.write_text(
+        "sequence_id\tv_call\tj_call\tcdr3_aa\tsequence_alignment\n"
+        "same\tIGHV3-23*01\tIGHJ4*01\tAAAA\tACGT\n"
+        "same\tIGHV3-23*01\tIGHJ4*01\tAAAA\tACGT\n"
+        "\tIGHV3-23*01\tIGHJ4*01\tAAAA\tACGT\n"
+        "unknown\tIGHV3-23*01\tIGHJ4*01\tAAAA\tACGN\n"
+        "bad\tIGHV3-23*01\tIGHJ4*01\tAAAA\tACGT\tlater\n"
+    )
+    dest = tmp_path / "audit"
+    manifest = run(
+        Config(input=input_config(path=str(source)), clonotype=replace(Config().clonotype, definition="L2")),
+        source,
+        dest,
+    )
+    assert manifest["clone_count"] == 1
+    assert manifest["clonotype_count"] == 0
+    with (dest / "assignments.tsv").open() as file:
+        assignments = list(csv.DictReader(file, delimiter="\t"))
+    assert [int(row["input_row"]) for row in assignments] == [1, 2, 3, 4, 5]
+    assert [row["id_status"] for row in assignments[:3]] == ["original", "duplicate", "missing"]
+    assert [row["stopped_at"] for row in assignments] == ["clonotypes"] * 3 + ["quality", "input"]
+    with (dest / "unassigned.tsv").open() as file:
+        unassigned = list(csv.DictReader(file, delimiter="\t"))
+    assert [row["input_row"] for row in unassigned] == ["4", "5"]
+    assert json.loads(unassigned[1]["source_fields_json"])[-1] == "later"
+    assert all(not row["clone_id"] for row in unassigned)
+    with next((dest / "clones").glob("*.tsv")).open() as file:
+        cloned = list(csv.DictReader(file, delimiter="\t"))
+    assert [row["sequence_id"] for row in cloned] == ["same", "same", ""]
+    assert "The nucleotide alignment contains an unknown base" in (dest / "run_report.md").read_text()
+    assert sum(stage["rows_excluded"] for stage in manifest["trace"]["stages"]) == 5
+
+
+def test_official_imgt_archive_layouts_and_prefixed_csv(tmp_path):
+    import tarfile
+
+    table = (
+        "Seq_ID,imgt_airr_v_call,imgt_airr_j_call,imgt_airr_cdr3_aa,imgt_airr_sequence_alignment\n"
+        "s1,IGHV3-23*01,IGHJ4*01,AAAA,A.CGT\n"
+    ).encode()
+    zip_path = tmp_path / "imgt.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("nested/data.csv", table)
+        archive.writestr("nested/Parameters.txt", "version and settings")
+    tar_path = tmp_path / "imgt.txz"
+    with tarfile.open(tar_path, "w:xz") as archive:
+        for name, content in (("vquest/data.csv", table), ("vquest/11_Parameters.txt", b"params")):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    for path in (zip_path, tar_path):
+        rows, exclusions, _ = read_airr(path, input_config())
+        assert exclusions == []
+        assert [(row.id, row.vdj_source, row.vdj_nt) for row in rows] == [
+            ("s1", "imgt_alignment", "ACGT")
+        ]

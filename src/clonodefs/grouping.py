@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 
 from .bdive import cluster_block
 from .config import CloneConfig, ClonotypeConfig
@@ -10,40 +11,50 @@ from .model import Exclusion, Sequence
 from .similarity import all_pairs_partition
 
 
+@dataclass(slots=True)
+class CloneInference:
+    initial: dict[str, str]
+    final: dict[str, str]
+    refined_ids: set[str]
+
+
 def assign_clones(sequences: list[Sequence], config: CloneConfig) -> dict[str, str]:
-    return infer_clones(sequences, config)[0]
+    return infer_clones(sequences, config).final
+
+
+def _clone_ids(groups: list[list[Sequence]], prefix: str) -> dict[str, str]:
+    groups.sort(key=lambda group: (-sum(s.count for s in group), min(s.id for s in group)))
+    return {seq.id: f"{prefix}{i:06d}" for i, group in enumerate(groups, 1) for seq in group}
 
 
 def infer_clones(
     sequences: list[Sequence], config: CloneConfig
-) -> tuple[dict[str, str], int, set[str]]:
+) -> CloneInference:
     """Assign clones and report initial groups and rows moved in refinement."""
     blocks: dict[tuple[str, ...], list[Sequence]] = defaultdict(list)
     for seq in sequences:
         blocks[(seq.partition, *_vj_key(seq, config.v_j_level))].append(seq)
-    clusters: list[list[str]] = []
-    initial_count = 0
+    initial: list[list[Sequence]] = []
+    final: list[list[Sequence]] = []
     moved: set[str] = set()
     for key in sorted(blocks):
         block = blocks[key]
         if config.algorithm == "bdive":
-            groups, count, moved_in_block = cluster_block(block, config)
-            clusters.extend([seq.id for seq in group] for group in groups)
-            initial_count += count
+            initial_groups, final_groups, moved_in_block = cluster_block(block, config)
+            initial.extend(initial_groups)
+            final.extend(final_groups)
             moved.update(moved_in_block)
             continue
-        by_cdr3: dict[str, list[str]] = defaultdict(list)
+        by_cdr3: dict[str, list[Sequence]] = defaultdict(list)
         for seq in block:
-            by_cdr3[seq.cdr3_aa].append(seq.id)
+            by_cdr3[seq.cdr3_aa].append(seq)
         for group in all_pairs_partition(
             set(by_cdr3), config.cdr3_similarity_threshold, config.similarity_metric
         ):
-            clusters.append([sid for cdr3 in group for sid in by_cdr3[cdr3]])
-            initial_count += 1
-    weights = {seq.id: seq.count for seq in sequences}
-    clusters.sort(key=lambda ids: (-sum(weights[sid] for sid in ids), min(ids)))
-    assignment = {sid: f"C{i:06d}" for i, ids in enumerate(clusters, 1) for sid in ids}
-    return assignment, initial_count, moved
+            members = [seq for cdr3 in group for seq in by_cdr3[cdr3]]
+            initial.append(members)
+            final.append(members)
+    return CloneInference(_clone_ids(initial, "I"), _clone_ids(final, "C"), moved)
 
 
 def _vj_key(seq: Sequence, level: str) -> tuple[str, ...]:

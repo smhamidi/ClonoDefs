@@ -161,7 +161,7 @@ def _refine(
 
 def cluster_block(
     block: list[Sequence], config: CloneConfig
-) -> tuple[list[list[Sequence]], int, set[str]]:
+) -> tuple[list[list[Sequence]], list[list[Sequence]], set[str]]:
     initial = _precluster(block, config)
     groups, moved = _refine(initial, config)
-    return groups, len(initial), moved
+    return initial, groups, moved
