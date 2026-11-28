@@ -137,7 +137,14 @@ def _produce(config: Config, input_path: Path, output: Path) -> dict:
             for seq in sorted(sequences, key=lambda s: s.id)
         ),
     )
-    reps = choose_representatives(sequences, clonotype_by_id)
+    reps = choose_representatives(
+        sequences,
+        clonotype_by_id,
+        prefer_v_identity=(
+            config.clonotype.definition == "L2"
+            and config.clonotype.l2.representative == "highest_v_identity"
+        ),
+    )
     tree_reps = choose_representatives(sequences, clonotype_by_id, require_tree_nt=True)
     _write_tsv(
         output / "clones.tsv",

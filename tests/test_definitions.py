@@ -229,3 +229,31 @@ def test_assignment_does_not_depend_on_airr_row_order():
             list(reversed(rows)), clones, ClonotypeConfig(definition="L3")
         )[0]
     )
+
+
+def test_l1_strict_coverage_and_compatible_alternatives():
+    from clonodefs.config import L1Config
+    from clonodefs.grouping import definition_evidence
+
+    strict = ClonotypeConfig(definition="L1", l1=L1Config(coverage="require_confirmed"))
+    assert definition_evidence(seq("unknown"), strict)[1] == "unconfirmed_vdj_coverage"
+    partial = replace(seq("partial"), complete_vdj=False)
+    assert definition_evidence(partial, ClonotypeConfig(definition="L1"))[1] == "incomplete_vdj"
+    assert definition_evidence(replace(partial, complete_vdj=True), strict) == (("ACGT",), "")
+
+
+def test_l2_checks_the_annotated_cdr3_and_all_d_segments():
+    from clonodefs.grouping import definition_evidence
+
+    config = ClonotypeConfig(definition="L2")
+    inconsistent = seq("bad", junction="CAAAACW")
+    assert definition_evidence(inconsistent, config)[1] == "inconsistent_junction_cdr3"
+    a = replace(seq("a"), additional_d_calls=(("IGHD4-4*01",),))
+    b = replace(seq("b"), additional_d_calls=(("IGHD5-5*01",),))
+    assert definition_evidence(a, config)[0] != definition_evidence(b, config)[0]
+
+
+def test_levenshtein_threshold_includes_an_exact_decimal_boundary():
+    assert all_pairs_partition({"A" * 100, "A" * 93 + "C" * 7}, 0.93, "levenshtein") == [
+        ["A" * 100, "A" * 93 + "C" * 7]
+    ]

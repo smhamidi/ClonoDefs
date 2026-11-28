@@ -16,6 +16,7 @@ from .model import Exclusion, Sequence
 
 CALL = re.compile(r"IG[HKL][VDJ][A-Za-z0-9./-]+(?:\*[A-Za-z0-9]+)?")
 NT = set("ACGT")
+COMPLEMENT = str.maketrans("ACGTRYSWKMBDHVN", "TGCAYRSWMKVHDBN")
 AA = set("ACDEFGHIKLMNPQRSTVWY")
 ASSIGNMENT_COLUMNS = ("clone_id", "clonotype_id")
 
@@ -90,8 +91,13 @@ def _open_table(path: Path):
     return path.open(newline="", encoding="utf-8-sig")
 
 
-def _vdj_from_row(row: dict[str, str]) -> str:
+def _vdj_from_row(row: dict[str, str], *, imgt: bool = False) -> str:
     raw = row.get("sequence", "").upper()
+    if imgt and row.get("insertions"):
+        # IMGT reports coordinates on the corrected sequence in this case.
+        return ""
+    if not imgt and boolean(row.get("rev_comp", "")) is True:
+        raw = raw.translate(COMPLEMENT)[::-1]
     try:
         start = int(row.get("v_sequence_start", ""))
         end = int(row.get("j_sequence_end", ""))
@@ -103,19 +109,31 @@ def _vdj_from_row(row: dict[str, str]) -> str:
     return segment if set(segment) <= NT else ""
 
 
-def _tree_nt(row: dict[str, str], vdj: str) -> str:
+def _ungapped_nt(raw: str) -> str:
+    normalized = raw.upper().replace(".", "").replace("-", "")
+    return normalized if normalized and set(normalized) <= NT else ""
+
+
+def _tree_nt(row: dict[str, str], vdj: str, source: str) -> tuple[str, str]:
+    if boolean(row.get("complete_vdj", "")) is False:
+        return "", ""
     if vdj:
-        return vdj
+        return vdj, source
     parts = [
         row.get(x, "") for x in ("fwr1", "cdr1", "fwr2", "cdr2", "fwr3", "cdr3", "fwr4")
     ]
     joined = "".join(parts).upper()
     if all(parts) and set(joined) <= NT:
-        return joined
-    aligned = (
-        row.get("sequence_alignment", "").upper().replace(".", "").replace("-", "")
-    )
-    return aligned if aligned and set(aligned) <= NT else ""
+        return joined, "frameworks_and_cdrs"
+    return "", ""
+
+
+def _finite_number(raw: str) -> float | None:
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
 
 
 def read_airr(
@@ -136,6 +154,9 @@ def read_airr(
         if len(fields) != len(set(fields)):
             raise ValueError("Duplicate AIRR column names")
         header = set(fields)
+        imgt = config.source == "imgt" or (
+            config.source == "auto" and {"sequence_analysis_category", "junction_decryption"} <= header
+        )
         required = {"sequence_id", "v_call", "j_call", "cdr3_aa"}
         if config.count_column:
             required.add(config.count_column)
@@ -187,14 +208,16 @@ def read_airr(
             if config.require_productive and productive is not True:
                 exclusions.append(Exclusion(sid, "not_productive"))
                 continue
-            identity = row.get("v_identity", "")
-            try:
-                v_identity = float(identity) if identity else None
-                if v_identity is not None and not math.isfinite(v_identity):
-                    v_identity = None
-            except ValueError:
-                v_identity = None
-            vdj = _vdj_from_row(row)
+            coordinate_nt = _vdj_from_row(row, imgt=imgt)
+            aligned_nt = _ungapped_nt(row.get("sequence_alignment", ""))
+            vdj = aligned_nt if imgt else coordinate_nt
+            vdj_source = ("imgt_alignment" if imgt else "coordinates") if vdj else ""
+            tree_nt, tree_nt_source = _tree_nt(row, vdj, vdj_source)
+            d_calls = tuple(
+                parse_calls(row[field], "D")
+                for field in ("d2_call", "d3_call")
+                if row.get(field)
+            )
             if config.minimum_exact_nt_count > 1:
                 exact = (
                     row.get("sequence_alignment") or row.get("sequence") or ""
@@ -217,11 +240,22 @@ def read_airr(
                     boolean(row.get("vj_in_frame", "")),
                     productive,
                     vdj,
-                    _tree_nt(row, vdj),
-                    v_identity,
+                    tree_nt,
+                    _finite_number(row.get("v_identity", "")),
                     v_candidates,
                     d_candidates,
                     j_candidates,
+                    additional_d_calls=d_calls,
+                    complete_vdj=boolean(row.get("complete_vdj", "")),
+                    vdj_source=vdj_source,
+                    coordinate_nt=coordinate_nt,
+                    aligned_nt=aligned_nt,
+                    tree_nt_source=tree_nt_source,
+                    j_nt=row.get("j_sequence_alignment", "").upper(),
+                    germline_nt=_ungapped_nt(row.get("germline_alignment", "")),
+                    j_identity=_finite_number(row.get("j_identity", "")),
+                    d_identity=_finite_number(row.get("d_identity", "")),
+                    input_row=total,
                 )
             )
     if config.minimum_exact_nt_count > 1:

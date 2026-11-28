@@ -383,7 +383,11 @@ def test_real_airr_excerpt_end_to_end_all_definitions(tmp_path):
             manifest["exclusion_reasons"].get(k, 0)
             for k in (
                 "missing_full_vdj_nt",
-                "missing_imgt_allele_anchor_or_frame",
+                "incomplete_vdj",
+                "missing_imgt_allele",
+                "missing_imgt_anchors",
+                "junction_frame_not_confirmed",
+                "inconsistent_junction_cdr3",
                 "ambiguous_imgt_allele",
                 "missing_d_allele",
             )
@@ -397,3 +401,32 @@ def test_real_airr_excerpt_end_to_end_all_definitions(tmp_path):
         )
         with pytest.raises(FileExistsError):
             run(config, source, output)
+
+
+def test_vdj_extraction_distinguishes_imgt_and_airr_orientation(tmp_path):
+    source = tmp_path / "strands.tsv"
+    source.write_text(
+        "sequence_id\tv_call\tj_call\tcdr3_aa\tsequence\trev_comp\t"
+        "v_sequence_start\tj_sequence_end\tsequence_alignment\tinsertions\n"
+        "forward\tIGHV3-23*01\tIGHJ4*01\tAAAA\tAACCTG\tF\t2\t5\tA.CCT\t\n"
+        "reverse\tIGHV3-23*01\tIGHJ4*01\tAAAA\tCAGGTT\tT\t2\t5\tA.CCT\tcorrected\n"
+    )
+    airr, _, _ = read_airr(source, InputConfig(source="airr"))
+    assert [s.vdj_nt for s in airr] == ["ACCT", "ACCT"]
+    imgt, _, _ = read_airr(source, InputConfig(source="imgt"))
+    assert [s.vdj_nt for s in imgt] == ["ACCT", "ACCT"]
+    assert imgt[-1].coordinate_nt == ""
+
+
+def test_per_definition_settings_are_loaded_from_toml(tmp_path):
+    settings = tmp_path / "analysis.toml"
+    settings.write_text(
+        '[input]\npath = "x.tsv"\n[clonotype]\ndefinition = "L5"\n'
+        '[clonotype.l4]\nsimilarity_threshold = 0.84\n[clonotype.l5]\nsimilarity_threshold = 0.91\n'
+        '[root]\nmethod = "highest_v_identity"\n'
+    )
+    config = load_config(settings)
+    assert config.clonotype.threshold == 0.91
+    assert config.clonotype.metric == "hamming"
+    assert config.clonotype.l4.similarity_threshold == 0.84
+    assert config.root_method == "highest_v_identity"

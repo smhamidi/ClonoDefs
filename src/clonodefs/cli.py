@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
             if not sequences:
                 raise ValueError("No sequences remain after input validation")
             qualified = sum(
-                definition_key(seq, config.clonotype.definition) is not None
+                definition_key(seq, config.clonotype) is not None
                 for seq in sequences
             )
             if not qualified:

@@ -51,7 +51,8 @@ def similarity(a: str, b: str, metric: str) -> float:
             return 0.0
         return sum(x == y for x, y in zip(a, b)) / len(a)
     if metric == "levenshtein":
-        return 1.0 - edit_distance(a, b) / max(len(a), len(b))
+        length = max(len(a), len(b))
+        return (length - edit_distance(a, b)) / length
     raise ValueError(f"Unknown similarity metric: {metric}")
 
 

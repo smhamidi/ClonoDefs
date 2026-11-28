@@ -24,6 +24,18 @@ class Sequence:
     v_call_candidates: tuple[str, ...] = ()
     d_call_candidates: tuple[str, ...] = ()
     j_call_candidates: tuple[str, ...] = ()
+    additional_d_calls: tuple[tuple[str, ...], ...] = ()
+    complete_vdj: bool | None = None
+    vdj_source: str = ""
+    coordinate_nt: str = ""
+    aligned_nt: str = ""
+    tree_nt_source: str = ""
+    j_nt: str = ""
+    germline_nt: str = ""
+    j_identity: float | None = None
+    d_identity: float | None = None
+    partition: str = ""
+    input_row: int = 0
 
     @property
     def locus(self) -> str:
@@ -34,3 +46,5 @@ class Sequence:
 class Exclusion:
     sequence_id: str
     reason: str
+    stage: str = "clonotypes"
+    input_row: int = 0

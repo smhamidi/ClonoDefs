@@ -31,88 +31,108 @@ def assign_clones(sequences: list[Sequence], config: CloneConfig) -> dict[str, s
     return {sid: f"C{i:06d}" for i, ids in enumerate(clusters, 1) for sid in ids}
 
 
-def definition_key(seq: Sequence, method: str) -> tuple[str, ...] | None:
-    if method == "L1":
-        return (seq.vdj_nt,) if seq.vdj_nt else None
-    if method == "L2":
-        calls = (
-            seq.v_call_candidates or (seq.v_allele,),
-            seq.d_call_candidates or (seq.d_allele,),
-            seq.j_call_candidates or (seq.j_allele,),
-        )
-        if (
-            not all("*" in call for call in (seq.v_allele, seq.d_allele, seq.j_allele))
-            or any(len(set(alternatives)) != 1 for alternatives in calls)
-            or seq.vj_in_frame is not True
-            or not seq.junction_aa.startswith("C")
-            or not seq.junction_aa.endswith(("W", "F"))
+def _vj_key(seq: Sequence, level: str) -> tuple[str, ...]:
+    if level == "family":
+        return seq.v_family, seq.j_family
+    if level == "gene":
+        return seq.v_gene, seq.j_gene
+    if level == "allele":
+        return seq.v_allele, seq.j_allele
+    return ()
+
+
+def _l2_key(seq: Sequence, config: ClonotypeConfig) -> tuple[tuple[str, ...] | None, str]:
+    settings = config.l2
+    d_optional = settings.d_allele == "when_applicable" and seq.locus in {"IGK", "IGL"}
+    if not seq.d_allele and not d_optional:
+        return None, "missing_d_allele"
+
+    calls = [seq.v_call_candidates or (seq.v_allele,)]
+    if seq.d_allele:
+        calls.append(seq.d_call_candidates or (seq.d_allele,))
+    calls.extend(seq.additional_d_calls)
+    calls.append(seq.j_call_candidates or (seq.j_allele,))
+    if any(not options or "*" not in options[0] for options in calls):
+        return None, "missing_imgt_allele"
+    if settings.ambiguous_alleles == "exclude" and any(
+        len(set(options)) > 1 for options in calls
+    ):
+        return None, "ambiguous_imgt_allele"
+    if settings.require_in_frame and seq.vj_in_frame is not True:
+        return None, "junction_frame_not_confirmed"
+    if settings.check_anchors:
+        junction = seq.junction_aa
+        if not (
+            len(junction) >= 3
+            and junction[0] == settings.v_anchor
+            and junction[-1] in settings.j_anchors
         ):
-            return None
-        return (seq.v_allele, seq.d_allele, seq.j_allele, seq.cdr3_aa)
+            return None, "missing_imgt_anchors"
+        if junction[1:-1] != seq.cdr3_aa:
+            return None, "inconsistent_junction_cdr3"
+    return (*(options[0] for options in calls), seq.cdr3_aa), ""
+
+
+def definition_evidence(
+    seq: Sequence, config: ClonotypeConfig
+) -> tuple[tuple[str, ...] | None, str]:
+    method = config.definition
+    if method == "L1":
+        if seq.complete_vdj is False:
+            return None, "incomplete_vdj"
+        if config.l1.coverage == "require_confirmed" and seq.complete_vdj is not True:
+            return None, "unconfirmed_vdj_coverage"
+        source = config.l1.nucleotide_source
+        nucleotide = {
+            "auto": seq.vdj_nt,
+            "alignment": seq.aligned_nt,
+            "coordinates": seq.coordinate_nt,
+        }[source]
+        return ((nucleotide,), "") if nucleotide else (None, "missing_full_vdj_nt")
+    if method == "L2":
+        return _l2_key(seq, config)
     if method == "L3":
-        return (seq.v_family, seq.j_family, seq.cdr3_aa)
-    return (seq.v_gene,)
+        return (*_vj_key(seq, config.l3.v_j_level), seq.cdr3_aa), ""
+    return (seq.v_gene,), ""
+
+
+def definition_key(
+    seq: Sequence, method: str | ClonotypeConfig
+) -> tuple[str, ...] | None:
+    config = ClonotypeConfig(definition=method) if isinstance(method, str) else method
+    return definition_evidence(seq, config)[0]
 
 
 def assign_clonotypes(
     sequences: list[Sequence], clone_by_id: dict[str, str], config: ClonotypeConfig
 ) -> tuple[dict[str, str], list[Exclusion]]:
-    """Apply L1–L5 within supplied clone assignments.
-
-    L4 uses the configured similarity metric. L5 uses same-length positional
-    identity. Similarity partitions use a documented lexical all-pairs rule.
-    """
-    blocks: dict[str, list[Sequence]] = defaultdict(list)
+    """Apply the selected definition to each clone independently."""
+    exact = config.definition in {"L1", "L2", "L3"}
+    length_matters = config.definition == "L5"
+    blocks = defaultdict(lambda: defaultdict(list))
     exclusions: list[Exclusion] = []
     for seq in sequences:
-        key = definition_key(seq, config.definition)
+        key, reason = definition_evidence(seq, config)
         if key is None:
-            if config.definition == "L1":
-                reason = "missing_full_vdj_nt"
-            elif config.definition == "L2" and any(
-                len(set(calls)) > 1
-                for calls in (
-                    seq.v_call_candidates,
-                    seq.d_call_candidates,
-                    seq.j_call_candidates,
-                )
-            ):
-                reason = "ambiguous_imgt_allele"
-            elif config.definition == "L2" and not seq.d_allele:
-                reason = "missing_d_allele"
-            else:
-                reason = "missing_imgt_allele_anchor_or_frame"
-            exclusions.append(Exclusion(seq.id, reason))
-        else:
-            blocks[clone_by_id[seq.id]].append(seq)
+            exclusions.append(Exclusion(seq.id, reason, "clonotypes", seq.input_row))
+            continue
+        if length_matters:
+            key = (*key, len(seq.cdr3_aa))
+        blocks[clone_by_id[seq.id]][key].append(seq)
+
     result: dict[str, str] = {}
     for clone in sorted(blocks):
-        block = blocks[clone]
-        groups: list[list[Sequence]] = []
-        if config.definition in {"L1", "L2", "L3"}:
-            by_key: dict[tuple[str, ...], list[Sequence]] = defaultdict(list)
+        groups = []
+        for block in blocks[clone].values():
+            if exact:
+                groups.append(block)
+                continue
+            by_cdr3 = defaultdict(list)
             for seq in block:
-                by_key[definition_key(seq, config.definition)].append(seq)
-            groups = list(by_key.values())
-        else:
-            by_gene: dict[tuple[str, int | None], list[Sequence]] = defaultdict(list)
-            for seq in block:
-                length = len(seq.cdr3_aa) if config.definition == "L5" else None
-                by_gene[(seq.v_gene, length)].append(seq)
-            for gene_block in by_gene.values():
-                by_cdr3: dict[str, list[Sequence]] = defaultdict(list)
-                for seq in gene_block:
-                    by_cdr3[seq.cdr3_aa].append(seq)
-                metric = (
-                    config.similarity_metric if config.definition == "L4" else "hamming"
-                )
-                for component in all_pairs_partition(
-                    set(by_cdr3), config.similarity_threshold, metric
-                ):
-                    groups.append([seq for cdr3 in component for seq in by_cdr3[cdr3]])
-        groups.sort(
-            key=lambda group: (-sum(s.count for s in group), min(s.id for s in group))
-        )
+                by_cdr3[seq.cdr3_aa].append(seq)
+            for component in all_pairs_partition(set(by_cdr3), config.threshold, config.metric):
+                groups.append([seq for cdr3 in component for seq in by_cdr3[cdr3]])
+        groups.sort(key=lambda group: (-sum(s.count for s in group), min(s.id for s in group)))
         for i, group in enumerate(groups, 1):
             for seq in group:
                 result[seq.id] = f"{clone}_T{i:04d}"

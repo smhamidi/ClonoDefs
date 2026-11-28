@@ -130,6 +130,7 @@ def choose_representatives(
     clonotype_by_id: dict[str, str],
     *,
     require_tree_nt: bool = False,
+    prefer_v_identity: bool = False,
 ) -> dict[str, Sequence]:
     """Pick the modal CDR3 or, for trees, modal usable nucleotide variant.
 
@@ -142,6 +143,17 @@ def choose_representatives(
             grouped[clonotype_by_id[seq.id]].append(seq)
     reps: dict[str, Sequence] = {}
     for clonotype, members in grouped.items():
+        if prefer_v_identity:
+            reps[clonotype] = min(
+                members,
+                key=lambda seq: (
+                    -(seq.v_identity if seq.v_identity is not None else -1),
+                    -len(seq.vdj_nt),
+                    -seq.count,
+                    seq.id,
+                ),
+            )
+            continue
         exact_counts: dict[str, int] = defaultdict(int)
         for seq in members:
             key = seq.tree_nt if require_tree_nt else seq.cdr3_aa
