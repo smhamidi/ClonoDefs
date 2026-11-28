@@ -12,6 +12,7 @@ from pathlib import Path
 from .config import load_config
 from .grouping import definition_evidence
 from .io import read_input
+from .muscle import MUSCLE_VERSION, install_muscle, uses_default_muscle
 from .pipeline import run
 
 
@@ -20,7 +21,13 @@ def main(argv: list[str] | None = None) -> int:
         prog="clonodefs",
         description="Assign AIRR B-cell receptor rearrangements to clones and clonotypes.",
     )
+    parser.add_argument(
+        "--install-tools",
+        action="store_true",
+        help="install the default MUSCLE 5 in this virtual environment when needed",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("setup", help="install MUSCLE in the local virtual environment")
     commands = {
         "validate": "Check the input and report eligibility for the selected definition",
         "run": "Assign clones and clonotypes and write the results",
@@ -39,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
             )
     args = parser.parse_args(argv)
     try:
+        if args.command == "setup":
+            logging.basicConfig(level=logging.INFO, format="%(message)s")
+            print(f"MUSCLE {MUSCLE_VERSION} is ready at {install_muscle()}")
+            return 0
         config = load_config(args.config)
         input_path = Path(config.input.path)
         if not input_path.is_absolute():
@@ -72,6 +83,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             if not args.quiet:
                 logging.basicConfig(level=logging.INFO, format="%(message)s")
+            if (
+                args.install_tools
+                and config.tree.enabled
+                and config.tree.top_clones
+                and config.tree.alignment == "muscle"
+                and uses_default_muscle(config.tree)
+            ):
+                install_muscle()
             manifest = run(config, input_path, args.output)
             print(
                 json.dumps(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import shutil
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -12,6 +11,7 @@ from tempfile import TemporaryDirectory
 from .config import Config, TreeConfig
 from .io import write_tsv
 from .model import Sequence
+from .muscle import find_muscle
 from .tree import distance, hamming_distance, newick, pairwise_align, spanning_tree
 
 LOG = logging.getLogger(__name__)
@@ -278,7 +278,7 @@ def write_trees(
             )
     executable = None
     if selected and config.tree.alignment == "muscle":
-        executable = shutil.which(config.tree.muscle_executable)
+        executable = find_muscle(config.tree)
     tree_dir = output / "trees"
     if selected:
         tree_dir.mkdir()

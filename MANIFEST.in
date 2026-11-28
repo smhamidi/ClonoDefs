@@ -1,3 +1,4 @@
+include run-clonodefs.cmd run-clonodefs.sh uv.lock
 include config/analysis.toml
 include data/example_airr.tsv
 recursive-include docs *.md
