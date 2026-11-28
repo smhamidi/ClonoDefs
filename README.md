@@ -20,7 +20,7 @@ sh ./run-clonodefs.sh run config/analysis.toml --output results/example
 
 The first run needs an internet connection. The launcher installs Python, the Python packages, and MUSCLE 5.3 for the default tree settings. It keeps them in the project's `.clonodefs/` folder and reuses them for later runs. Setup needs write access to that folder and requires no administrator permissions or system `PATH` changes.
 
-The launchers support macOS on Intel or Apple Silicon, glibc-based Linux distributions such as Ubuntu and Debian on x86-64 or ARM64, and Windows 10 or 11 on 64-bit Intel/AMD. First-time Linux setup uses `curl` or `wget`. Windows setup uses the operating system's `curl.exe`, `tar.exe`, and Windows PowerShell. Use a new `--output` path for each run.
+The launchers support macOS 13 or newer on Intel or Apple Silicon, glibc-based Linux distributions such as Ubuntu and Debian on x86-64 or ARM64, and Windows 10 or 11 on 64-bit Intel/AMD. First-time Linux setup uses `curl` or `wget`. Windows setup uses the operating system's `curl.exe`, `tar.exe`, and Windows PowerShell. Use a new `--output` path for each run. [Environment tool requirements](https://docs.astral.sh/uv/reference/policies/platforms/)
 
 ## Analyze your data
 
