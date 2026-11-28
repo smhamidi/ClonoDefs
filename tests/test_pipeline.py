@@ -471,8 +471,8 @@ def test_per_definition_settings_are_loaded_from_toml(tmp_path):
     assert config.root_method == "highest_v_identity"
 
 
-def test_default_filter_uses_starter_abundance_and_keeps_alternative_calls(tmp_path):
-    source = tmp_path / "starter.tsv"
+def test_default_abundance_filter_retains_alternative_gene_calls(tmp_path):
+    source = tmp_path / "abundance.tsv"
     source.write_text(
         "sequence_id\tv_call\tj_call\tcdr3_aa\tsequence_alignment\tj_sequence_alignment\n"
         + "".join(

@@ -90,8 +90,7 @@ def test_l2_rejects_ambiguous_allele_and_absent_d_call():
     assert set(groups("L3", [ambiguous, light])[0]) == {"a", "l"}
 
 
-def test_l3_matches_original_bdive_grouping_within_a_clone():
-    # Starter two_level_clonal_info.py groups rows by exact CDR3 inside each clone.
+def test_l3_groups_exact_cdr3_and_matching_families():
     a = seq("a", "AAAAA")
     b = seq("b", "AAAAA", v="IGHV3-30*02")
     c = seq("c", "AAAAT")
@@ -102,9 +101,9 @@ def test_l3_matches_original_bdive_grouping_within_a_clone():
     assert split["a"] != split["b"]
 
 
-def test_l3_matches_starter_generated_golden_partition_for_fixed_clones():
+def test_l3_groups_sequences_in_fixed_clones():
     fixture = json.loads(
-        (Path(__file__).parent / "fixtures" / "bdive_l3_reference.json").read_text()
+        (Path(__file__).parent / "fixtures" / "l3_groups.json").read_text()
     )
     rows = [
         seq(item["id"], item["cdr3"], v=item["v"], j=item["j"])
@@ -275,7 +274,7 @@ def test_levenshtein_threshold_includes_an_exact_decimal_boundary():
     ) == [["A" * 100, "A" * 93 + "C" * 7]]
 
 
-def test_bdive_defaults_group_by_gene_and_use_each_cdr3_length():
+def test_consensus_groups_by_gene_and_uses_each_cdr3_length():
     rows = [
         seq("short", "AAAA"),
         seq("long", "AAAAA"),

@@ -62,6 +62,5 @@
       "j": "IGHJ4*02",
       "v": "IGHV3-30*01"
     }
-  ],
-  "source": "B-DIVE_Starter/code/clustering/two_level_clonal_info.py:gather_clone_clonotype_info"
+  ]
 }

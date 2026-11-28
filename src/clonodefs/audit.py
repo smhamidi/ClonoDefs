@@ -48,13 +48,13 @@ REASONS = {
 PRESETS = {
     "L1": "Strict full V(D)J nucleotide identity",
     "L2": "IMGT-style allele, anchor, frame and exact CDR3 grouping",
-    "L3": "B-DIVE exact CDR3 amino acid grouping",
+    "L3": "Exact CDR3 amino acid grouping",
     "L4": "Same V gene and similar CDR3 amino acids",
     "L5": "Same V gene and CDR3 length with positional identity",
 }
 
 METRICS = {
-    "starter": "B-DIVE similarity (positional identity for equal lengths)",
+    "length_aware": "length-aware similarity (positional identity for equal lengths)",
     "hamming": "Hamming (comparison at the same positions)",
     "levenshtein": "Levenshtein (substitutions, insertions and deletions)",
     "alignment": "global alignment identity (matching residues divided by alignment columns)",
@@ -107,7 +107,7 @@ def _policy_notes(config: Config, data: InputData) -> list[str]:
     clone = config.clone
     presets = config.clonotype
     mode = {
-        "bdive": "B-DIVE consensus clustering",
+        "consensus": "consensus clustering",
         "all_pairs": "all-pairs similarity clustering",
     }[clone.algorithm]
     notes = [
@@ -143,7 +143,7 @@ def _policy_notes(config: Config, data: InputData) -> list[str]:
         )
     if inp.require_unambiguous_cdr3:
         notes.append("- Required CDR3 strings made up of the 20 standard amino acids.")
-    if clone.algorithm == "bdive":
+    if clone.algorithm == "consensus":
         notes.append(
             f"- Allowed a CDR3 length difference of up to {clone.length_tolerance} for ordinary J calls and {clone.ighj6_length_tolerance} for IGHJ6."
         )
@@ -275,7 +275,7 @@ def write_report(
         )
     lines.extend(["## Settings used", "", *_policy_notes(config, data), ""])
     if (
-        config.clone.algorithm == "bdive"
+        config.clone.algorithm == "consensus"
         and config.clone.refine
         and config.clone.refinement_passes
     ):
@@ -291,7 +291,7 @@ def write_report(
     lines.extend(["", "## Distance trees", ""])
     if config.tree.enabled and config.tree.top_clones:
         root_style = {
-            "starter": "the germline assembled from the highest-ranked reference",
+            "inferred_germline": "the germline assembled from the highest-ranked reference",
             "most_abundant_clonotype": "the representative of the most abundant clonotype",
             "highest_v_identity": "the representative with the highest V identity",
         }[config.root_method]

@@ -161,7 +161,7 @@ def _write_clone_tree(
     sequences = {label: representatives[label].tree_nt for label in chosen}
     representative_ids = {label: representatives[label].id for label in chosen}
     weights = {label: abundance[label] for label in chosen}
-    inferred = config.root_method == "starter"
+    inferred = config.root_method == "inferred_germline"
     root_id = f"{clone}_germline" if inferred else root_type
     if inferred:
         sequences[root_id] = root_seq.germline_nt

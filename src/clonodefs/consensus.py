@@ -1,4 +1,4 @@
-"""B-DIVE consensus preclustering and nearest-cluster refinement."""
+"""Consensus preclustering and nearest-cluster refinement."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def _refine(
     if len(groups) < 2 or not config.refine or not config.refinement_passes:
         return groups, set()
 
-    # B-DIVE assesses one representative per V allele, CDR3 and J nucleotide call.
+    # Each refinement unit shares the V allele, CDR3 and J nucleotide sequence.
     variants: list[dict[tuple[str, str, str], list[Sequence]]] = []
     for group in groups:
         by_variant: dict[tuple[str, str, str], list[Sequence]] = defaultdict(list)
@@ -113,7 +113,7 @@ def _refine(
 
     @lru_cache(maxsize=65_536)
     def j_distance(a: str, b: str) -> float:
-        return 100 * (1 - similarity(a, b, "starter")) / max_j
+        return 100 * (1 - similarity(a, b, "length_aware")) / max_j
 
     def distance(a: tuple[str, str, str], b: tuple[str, str, str]) -> float:
         return (

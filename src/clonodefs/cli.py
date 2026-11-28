@@ -16,13 +16,22 @@ from .pipeline import run
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="clonodefs")
+    parser = argparse.ArgumentParser(
+        prog="clonodefs",
+        description="Assign AIRR B-cell receptor rearrangements to clones and clonotypes.",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("validate", "run"):
-        p = sub.add_parser(command)
-        p.add_argument("config", type=Path)
+    commands = {
+        "validate": "Check the input and report eligibility for the selected definition",
+        "run": "Assign clones and clonotypes and write the results",
+    }
+    for command, description in commands.items():
+        p = sub.add_parser(command, help=description, description=description)
+        p.add_argument("config", type=Path, help="TOML analysis configuration file")
         if command == "run":
-            p.add_argument("--output", type=Path, required=True)
+            p.add_argument(
+                "--output", type=Path, required=True, help="new results directory"
+            )
             p.add_argument(
                 "--quiet",
                 action="store_true",

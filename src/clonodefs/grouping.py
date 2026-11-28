@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from .bdive import cluster_block
 from .config import CloneConfig, ClonotypeConfig
+from .consensus import cluster_block
 from .model import Exclusion, Sequence
 from .similarity import all_pairs_partition
 
@@ -41,7 +41,7 @@ def infer_clones(sequences: list[Sequence], config: CloneConfig) -> CloneInferen
     moved: set[str] = set()
     for key in sorted(blocks):
         block = blocks[key]
-        if config.algorithm == "bdive":
+        if config.algorithm == "consensus":
             initial_groups, final_groups, moved_in_block = cluster_block(block, config)
             initial.extend(initial_groups)
             final.extend(final_groups)

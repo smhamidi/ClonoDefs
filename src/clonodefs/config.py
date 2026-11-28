@@ -25,9 +25,9 @@ class InputConfig:
 @dataclass(frozen=True)
 class CloneConfig:
     cdr3_similarity_threshold: float = 0.7
-    similarity_metric: str = "starter"
+    similarity_metric: str = "length_aware"
     v_j_level: str = "gene"
-    algorithm: str = "bdive"
+    algorithm: str = "consensus"
     chunk_size: int = 250
     length_tolerance: int = 0
     ighj6_length_tolerance: int = 1
@@ -71,7 +71,7 @@ class L5Config:
 @dataclass(frozen=True)
 class ClonotypeConfig:
     definition: str = "L3"
-    # These two options also accept TOML files from the previous release.
+    # Optional overrides for the similarity-based presets.
     similarity_threshold: float | None = None
     similarity_metric: str | None = None
     l1: L1Config = field(default_factory=L1Config)
@@ -99,7 +99,7 @@ class ClonotypeConfig:
 
 @dataclass(frozen=True)
 class RootConfig:
-    method: str = "starter"
+    method: str = "inferred_germline"
 
 
 @dataclass(frozen=True)
@@ -113,7 +113,7 @@ class TreeConfig:
     muscle_version: int = 5
     muscle_timeout_seconds: int = 120
     require_complete_vdj: bool = True
-    # Supported for configurations written before the [root] section existed.
+    # Optional override for root.method.
     root_method: str = ""
 
 
@@ -147,13 +147,13 @@ class Config:
         choices(
             "clone.similarity_metric",
             self.clone.similarity_metric,
-            "starter",
+            "length_aware",
             "levenshtein",
             "hamming",
             "alignment",
         )
         choices("clone.v_j_level", self.clone.v_j_level, "family", "gene", "allele")
-        choices("clone.algorithm", self.clone.algorithm, "bdive", "all_pairs")
+        choices("clone.algorithm", self.clone.algorithm, "consensus", "all_pairs")
         if self.clone.chunk_size < 1:
             raise ValueError("clone.chunk_size must be positive")
         if (
@@ -251,7 +251,7 @@ class Config:
         choices(
             "root.method",
             self.root_method,
-            "starter",
+            "inferred_germline",
             "most_abundant_clonotype",
             "highest_v_identity",
         )

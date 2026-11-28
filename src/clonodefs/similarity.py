@@ -9,7 +9,7 @@ def similarity(a: str, b: str, metric: str) -> float:
         return 0.0
     if a == b:
         return 1.0
-    if metric == "starter":
+    if metric == "length_aware":
         if len(a) == len(b):
             return similarity(a, b, "hamming")
         short, long = (a, b) if len(a) < len(b) else (b, a)

@@ -4,22 +4,22 @@ path = "../data/example_airr.tsv"
 source = "auto"                      # auto, imgt, or airr
 count_column = ""                    # Empty means one observation per table row
 partition_column = ""                # Set to a sample or donor column for separate grouping
-minimum_exact_nt_count = 4           # Starter -t 3 meant strictly greater than three
-reject_ambiguous_alignment = true    # Starter excluded N in the nucleotide alignment
+minimum_exact_nt_count = 4           # Minimum observations per exact nucleotide sequence
+reject_ambiguous_alignment = true    # Exclude nucleotide alignments containing N
 require_j_alignment = true           # Check when the table provides a J alignment column
 require_productive = false
 require_unambiguous_cdr3 = false
 ambiguous_call_policy = "first"       # first, or reject_cross_gene
 
 [clone]
-algorithm = "bdive"                   # bdive consensus clustering, or all_pairs
+algorithm = "consensus"               # consensus or all_pairs
 v_j_level = "gene"                    # family, gene, or allele
 cdr3_similarity_threshold = 0.70
-similarity_metric = "starter"         # starter, hamming, levenshtein, or alignment
+similarity_metric = "length_aware"    # length_aware, hamming, levenshtein, or alignment
 chunk_size = 250                      # Distinct CDR3s per consensus clustering batch
 length_tolerance = 0
 ighj6_length_tolerance = 1
-refine = true                         # B-DIVE refinement operates within the V/J groups
+refine = true                         # Refine clone membership within each V/J group
 refinement_passes = 5
 
 [clonotype]
@@ -49,7 +49,7 @@ similarity_metric = "levenshtein"      # Or hamming or alignment
 similarity_threshold = 0.80            # Always compares equal-length CDR3s position by position
 
 [root]
-method = "starter"                    # starter germline, most_abundant_clonotype, or highest_v_identity
+method = "inferred_germline"          # Also most_abundant_clonotype or highest_v_identity
 
 [tree]
 enabled = true
