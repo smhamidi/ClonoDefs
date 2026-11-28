@@ -1,0 +1,34 @@
+name: Test local setup
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  bundled-example:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install locally and run the example on macOS or Linux
+        if: runner.os != 'Windows'
+        run: sh ./run-clonodefs.sh run config/analysis.toml --output results/example
+      - name: Install locally and run the example on Windows
+        if: runner.os == 'Windows'
+        run: .\run-clonodefs.cmd run config/analysis.toml --output results/example
+      - name: Check the local environment and the example tree
+        shell: bash
+        run: |
+          test -f .clonodefs/venv/pyvenv.cfg
+          test -s results/example/trees/C000001.nwk
+          test -s results/example/trees/C000001.msa.fasta
