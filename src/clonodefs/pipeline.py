@@ -5,9 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import platform
 import shutil
 import tempfile
 from collections import Counter, defaultdict
+from importlib.metadata import version
 from pathlib import Path
 
 from . import __version__
@@ -306,6 +308,10 @@ def _produce(config: Config, input_path: Path, output: Path) -> dict:
     manifest = {
         "software": "clonodefs",
         "version": __version__,
+        "runtime": {
+            "python": platform.python_version(),
+            "Levenshtein": version("Levenshtein"),
+        },
         "input_path": str(input_path.resolve()),
         "input_sha256": input_sha256,
         "input_source": data.source,
@@ -370,9 +376,7 @@ def _produce(config: Config, input_path: Path, output: Path) -> dict:
     )
     write_report(output / "run_report.md", input_path, config, data, manifest)
     LOG.info(
-        "Finished with %s clones and %s clonotypes. See run_report.md in the output directory.",
-        f"{len(clone_members):,}",
-        f"{len(clonotype_members):,}",
+        "Analysis complete. Open run_report.md in the output directory for the summary."
     )
     return manifest
 

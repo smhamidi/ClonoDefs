@@ -176,8 +176,9 @@ def _policy_notes(config: Config, data: InputData) -> list[str]:
             f"- Compared allele calls and exact CDR3 amino acids, required D {d_rule}, and {ambiguity}."
         )
         if l2.check_anchors:
+            endings = " or ".join(l2.j_anchors)
             notes.append(
-                f"- Required a junction starting with {l2.v_anchor}, ending with one of {', '.join(l2.j_anchors)}, and matching the intervening CDR3."
+                f"- Required a junction starting with {l2.v_anchor} and ending in {endings}. The sequence between the anchors had to match the CDR3."
             )
         if l2.require_in_frame:
             notes.append("- Required an explicit in-frame junction annotation.")
@@ -216,10 +217,12 @@ def write_report(
         "| Outcome | Count |",
         "| --- | ---: |",
         f"| Input rows saved in the exports | {rows:,} |",
-        f"| Rows assigned to {clones:,} clones | {assigned:,} |",
-        f"| Rows assigned to {manifest['clonotype_count']:,} clonotypes | {typed:,} |",
+        f"| Rows assigned to a clone | {assigned:,} |",
+        f"| Rows assigned to a clonotype | {typed:,} |",
         f"| Rows kept in a clone without a clonotype | {assigned - typed:,} |",
         f"| Rows kept without a clone | {rows - assigned:,} |",
+        f"| Clones | {clones:,} |",
+        f"| Clonotypes | {manifest['clonotype_count']:,} |",
         "",
         "## How the rows progressed",
         "",
