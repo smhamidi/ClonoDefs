@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 import logging
-from pathlib import Path
 import sys
+from collections import Counter
+from pathlib import Path
 
 from .config import load_config
 from .grouping import definition_evidence
@@ -23,7 +23,11 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("config", type=Path)
         if command == "run":
             p.add_argument("--output", type=Path, required=True)
-            p.add_argument("--quiet", action="store_true", help="show only the final result and errors")
+            p.add_argument(
+                "--quiet",
+                action="store_true",
+                help="show only the final result and errors",
+            )
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)

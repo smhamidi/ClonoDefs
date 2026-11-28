@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from collections import Counter, OrderedDict
-from contextlib import contextmanager
 import csv
-from dataclasses import dataclass
 import gzip
-from io import TextIOWrapper
 import json
 import math
-from pathlib import Path
 import re
 import tarfile
 import zipfile
+from collections import Counter, OrderedDict
+from contextlib import contextmanager
+from dataclasses import dataclass
+from io import TextIOWrapper
+from pathlib import Path
 
 from .config import InputConfig
 from .model import Exclusion, Sequence
@@ -57,11 +57,13 @@ class InputData:
 
 def parse_calls(raw: str, segment: str) -> tuple[str, ...]:
     """Return distinct candidates in their reported order."""
-    return tuple(dict.fromkeys(
-        match.group().rstrip(".,)")
-        for match in CALL.finditer(raw.upper())
-        if match.group()[3] == segment
-    ))
+    return tuple(
+        dict.fromkeys(
+            match.group().rstrip(".,)")
+            for match in CALL.finditer(raw.upper())
+            if match.group()[3] == segment
+        )
+    )
 
 
 def _gene(allele: str) -> str:
@@ -93,12 +95,14 @@ def boolean(raw: str) -> bool | None:
 
 def _table_member(names: list[str]) -> str:
     choices = [
-        name for name in names
+        name
+        for name in names
         if "__MACOSX" not in Path(name).parts and not Path(name).name.startswith("._")
     ]
     for suffix in (".tsv", ".csv", ".txt"):
         matches = [
-            name for name in choices
+            name
+            for name in choices
             if Path(name).suffix.lower() == suffix
             and not Path(name).stem.lower().endswith("parameters")
         ]
@@ -115,9 +119,13 @@ def _open_table(path: Path):
     options = {"newline": "", "encoding": "utf-8-sig"}
     if extension == ".zip":
         with zipfile.ZipFile(path) as archive:
-            name = _table_member([item.filename for item in archive.infolist() if not item.is_dir()])
+            name = _table_member(
+                [item.filename for item in archive.infolist() if not item.is_dir()]
+            )
             if archive.namelist().count(name) != 1:
-                raise ValueError("Archive contains duplicate entries for the AIRR table")
+                raise ValueError(
+                    "Archive contains duplicate entries for the AIRR table"
+                )
             with TextIOWrapper(archive.open(name), **options) as handle:
                 yield handle, Path(name).suffix.lower()
     elif path.name.lower().endswith((".txz", ".tar.xz", ".tar.gz", ".tgz", ".tar")):
@@ -125,7 +133,9 @@ def _open_table(path: Path):
             members = [item for item in archive.getmembers() if item.isfile()]
             name = _table_member([item.name for item in members])
             if sum(item.name == name for item in members) != 1:
-                raise ValueError("Archive contains duplicate entries for the AIRR table")
+                raise ValueError(
+                    "Archive contains duplicate entries for the AIRR table"
+                )
             with TextIOWrapper(archive.extractfile(name), **options) as handle:
                 yield handle, Path(name).suffix.lower()
     elif extension == ".gz":
@@ -140,13 +150,25 @@ def _open_table(path: Path):
 def _read_table(path: Path):
     try:
         with _open_table(path) as (handle, extension):
-            reader = csv.reader(handle, delimiter="," if extension == ".csv" else "\t", strict=True)
+            reader = csv.reader(
+                handle, delimiter="," if extension == ".csv" else "\t", strict=True
+            )
             columns = next(reader, [])
             if not columns or "" in columns or len(columns) != len(set(columns)):
-                raise ValueError("The AIRR header must contain unique, nonblank column names")
+                raise ValueError(
+                    "The AIRR header must contain unique, nonblank column names"
+                )
             yield columns, (row for row in reader if row)
-    except (zipfile.BadZipFile, tarfile.TarError, csv.Error, UnicodeError, EOFError) as exc:
-        raise ValueError(f"Could not read the AIRR table in {path.name}: {exc}") from exc
+    except (
+        zipfile.BadZipFile,
+        tarfile.TarError,
+        csv.Error,
+        UnicodeError,
+        EOFError,
+    ) as exc:
+        raise ValueError(
+            f"Could not read the AIRR table in {path.name}: {exc}"
+        ) from exc
 
 
 def _column_indexes(columns: list[str]) -> dict[str, int]:
@@ -192,11 +214,37 @@ def _tree_nt(row: dict[str, str], vdj: str, source: str) -> tuple[str, str]:
         return "", ""
     if vdj:
         return vdj, source
-    parts = [row.get(x, "") for x in ("fwr1", "cdr1", "fwr2", "cdr2", "fwr3", "cdr3", "fwr4")]
+    parts = [
+        row.get(x, "") for x in ("fwr1", "cdr1", "fwr2", "cdr2", "fwr3", "cdr3", "fwr4")
+    ]
     joined = "".join(parts).upper()
     if all(parts) and set(joined) <= NT:
         return joined, "frameworks_and_cdrs"
     return "", ""
+
+
+def _germline(row: dict[str, str]) -> tuple[str, str]:
+    v, j = (row.get(f"{segment}_germline_alignment", "") for segment in ("v", "j"))
+    d_segments = [
+        (segment, row.get(f"{segment}_germline_alignment", ""))
+        for segment in ("d", "d2", "d3")
+        if row.get(f"{segment}_call") or row.get(f"{segment}_germline_alignment")
+    ]
+    junction_fields = [f"np{i}" for i in range(1, len(d_segments) + 2)]
+    if (
+        v
+        and j
+        and all(field in row for field in junction_fields)
+        and all(sequence for _, sequence in d_segments)
+    ):
+        parts = [v, row.get("np1", "")]
+        for index, (_, sequence) in enumerate(d_segments, 2):
+            parts.extend([sequence, row.get(f"np{index}", "")])
+        parts.append(j)
+        if germline := _ungapped_nt("".join(parts)):
+            return germline, "germline_segments_with_annotated_junction"
+    aligned = _ungapped_nt(row.get("germline_alignment", ""))
+    return aligned, "germline_alignment" if aligned else ""
 
 
 def _finite_number(raw: str) -> float | None:
@@ -221,11 +269,15 @@ def _exact_counts(source: Path, config: InputConfig) -> Counter[tuple[str, str]]
     counts: Counter[tuple[str, str]] = Counter()
     with _read_table(source) as (columns, records):
         indexes = _column_indexes(columns)
-        nucleotide_field = "sequence_alignment" if "sequence_alignment" in indexes else "sequence"
+        nucleotide_field = (
+            "sequence_alignment" if "sequence_alignment" in indexes else "sequence"
+        )
         for fields in records:
             if len(columns) != len(fields):
                 continue
-            count = _read_count(_value(fields, indexes, config.count_column), bool(config.count_column))
+            count = _read_count(
+                _value(fields, indexes, config.count_column), bool(config.count_column)
+            )
             if count is None:
                 continue
             aligned = _value(fields, indexes, "sequence_alignment")
@@ -233,13 +285,21 @@ def _exact_counts(source: Path, config: InputConfig) -> Counter[tuple[str, str]]
                 continue
             exact = _value(fields, indexes, nucleotide_field).upper()
             if exact:
-                partition = _value(fields, indexes, config.partition_column).strip() if config.partition_column else ""
+                partition = (
+                    _value(fields, indexes, config.partition_column).strip()
+                    if config.partition_column
+                    else ""
+                )
                 counts[partition, exact] += count
     return counts
 
 
 def _sequence(
-    record: InputRow, row: dict[str, str], config: InputConfig, imgt: bool, has_j_alignment: bool
+    record: InputRow,
+    row: dict[str, str],
+    config: InputConfig,
+    imgt: bool,
+    has_j_alignment: bool,
 ) -> tuple[Sequence | None, str, str]:
     v_calls = parse_calls(row.get("v_call", ""), "V")
     d_calls = parse_calls(row.get("d_call", ""), "D")
@@ -259,51 +319,63 @@ def _sequence(
     j_nt = row.get("j_sequence_alignment", "").strip().upper()
     if config.require_j_alignment and has_j_alignment and j_nt in {"", "_"}:
         return None, "clone_eligibility", "missing_j_alignment"
-    partition = row.get(config.partition_column, "").strip() if config.partition_column else ""
+    partition = (
+        row.get(config.partition_column, "").strip() if config.partition_column else ""
+    )
     if config.partition_column and not partition:
         return None, "clone_eligibility", "missing_partition_value"
 
     v_gene, j_gene = _gene(v_allele), _gene(j_allele)
     coordinate_nt = _vdj_from_row(row, imgt=imgt)
-    aligned_nt = _ungapped_nt(row.get("sequence_alignment", ""))
-    vdj = aligned_nt if imgt else coordinate_nt
-    vdj_source = ("imgt_alignment" if imgt else "coordinates") if vdj else ""
+    raw_alignment = row.get("sequence_alignment", "")
+    aligned_nt = _ungapped_nt(raw_alignment)
+    use_alignment = imgt and bool(raw_alignment)
+    vdj = aligned_nt if use_alignment else coordinate_nt
+    vdj_source = ("imgt_alignment" if use_alignment else "coordinates") if vdj else ""
     tree_nt, tree_nt_source = _tree_nt(row, vdj, vdj_source)
-    return Sequence(
-        id=record.id,
-        count=record.count,
-        v_allele=v_allele,
-        d_allele=d_calls[0] if d_calls else "",
-        j_allele=j_allele,
-        v_gene=v_gene,
-        j_gene=j_gene,
-        v_family=_family(v_gene),
-        j_family=_family(j_gene),
-        cdr3_aa=cdr3,
-        junction_aa=row.get("junction_aa", "").strip().upper(),
-        vj_in_frame=boolean(row.get("vj_in_frame", "")),
-        productive=boolean(row.get("productive", "")),
-        vdj_nt=vdj,
-        tree_nt=tree_nt,
-        v_identity=_finite_number(row.get("v_identity", "")),
-        v_call_candidates=v_calls,
-        d_call_candidates=d_calls,
-        j_call_candidates=j_calls,
-        additional_d_calls=tuple(
-            parse_calls(row[field], "D") for field in ("d2_call", "d3_call") if row.get(field)
+    germline_nt, germline_source = _germline(row)
+    return (
+        Sequence(
+            id=record.id,
+            count=record.count,
+            v_allele=v_allele,
+            d_allele=d_calls[0] if d_calls else "",
+            j_allele=j_allele,
+            v_gene=v_gene,
+            j_gene=j_gene,
+            v_family=_family(v_gene),
+            j_family=_family(j_gene),
+            cdr3_aa=cdr3,
+            junction_aa=row.get("junction_aa", "").strip().upper(),
+            vj_in_frame=boolean(row.get("vj_in_frame", "")),
+            productive=boolean(row.get("productive", "")),
+            vdj_nt=vdj,
+            tree_nt=tree_nt,
+            v_identity=_finite_number(row.get("v_identity", "")),
+            v_call_candidates=v_calls,
+            d_call_candidates=d_calls,
+            j_call_candidates=j_calls,
+            additional_d_calls=tuple(
+                parse_calls(row[field], "D")
+                for field in ("d2_call", "d3_call")
+                if row.get(field)
+            ),
+            complete_vdj=boolean(row.get("complete_vdj", "")),
+            vdj_source=vdj_source,
+            coordinate_nt=coordinate_nt,
+            aligned_nt=aligned_nt,
+            tree_nt_source=tree_nt_source,
+            j_nt=j_nt if j_nt != "_" else "",
+            germline_nt=germline_nt,
+            germline_source=germline_source,
+            j_identity=_finite_number(row.get("j_identity", "")),
+            d_identity=_finite_number(row.get("d_identity", "")),
+            partition=partition,
+            input_row=record.number,
         ),
-        complete_vdj=boolean(row.get("complete_vdj", "")),
-        vdj_source=vdj_source,
-        coordinate_nt=coordinate_nt,
-        aligned_nt=aligned_nt,
-        tree_nt_source=tree_nt_source,
-        j_nt=j_nt if j_nt != "_" else "",
-        germline_nt=_ungapped_nt(row.get("germline_alignment", "")),
-        j_identity=_finite_number(row.get("j_identity", "")),
-        d_identity=_finite_number(row.get("d_identity", "")),
-        partition=partition,
-        input_row=record.number,
-    ), "", ""
+        "",
+        "",
+    )
 
 
 def read_input(path: str | Path, config: InputConfig) -> InputData:
@@ -327,15 +399,49 @@ def read_input(path: str | Path, config: InputConfig) -> InputData:
                 or any(name.startswith("imgt_airr_") for name in columns)
             )
         )
-        nucleotide_field = "sequence_alignment" if "sequence_alignment" in indexes else "sequence"
+        nucleotide_field = (
+            "sequence_alignment" if "sequence_alignment" in indexes else "sequence"
+        )
         has_j_alignment = "j_sequence_alignment" in indexes
         # Avoid building row dictionaries for unrelated source metadata.
         names = {
-            "v_call", "d_call", "j_call", "cdr3_aa", "sequence", "sequence_alignment",
-            "insertions", "rev_comp", "v_sequence_start", "j_sequence_end",
-            "complete_vdj", "fwr1", "cdr1", "fwr2", "cdr2", "fwr3", "cdr3", "fwr4",
-            "j_sequence_alignment", "junction_aa", "vj_in_frame", "productive",
-            "v_identity", "d_identity", "j_identity", "d2_call", "d3_call", "germline_alignment",
+            "v_call",
+            "d_call",
+            "j_call",
+            "cdr3_aa",
+            "sequence",
+            "sequence_alignment",
+            "insertions",
+            "rev_comp",
+            "v_sequence_start",
+            "j_sequence_end",
+            "complete_vdj",
+            "fwr1",
+            "cdr1",
+            "fwr2",
+            "cdr2",
+            "fwr3",
+            "cdr3",
+            "fwr4",
+            "j_sequence_alignment",
+            "junction_aa",
+            "vj_in_frame",
+            "productive",
+            "v_identity",
+            "d_identity",
+            "j_identity",
+            "d2_call",
+            "d3_call",
+            "germline_alignment",
+            "v_germline_alignment",
+            "d_germline_alignment",
+            "d2_germline_alignment",
+            "d3_germline_alignment",
+            "j_germline_alignment",
+            "np1",
+            "np2",
+            "np3",
+            "np4",
             config.partition_column,
         }
         annotation_indexes = {name: indexes[name] for name in names if name in indexes}
@@ -350,7 +456,9 @@ def read_input(path: str | Path, config: InputConfig) -> InputData:
                 while sid in used_ids:
                     sid += "_"
             used_ids.add(sid)
-            count = _read_count(_value(fields, indexes, config.count_column), bool(config.count_column))
+            count = _read_count(
+                _value(fields, indexes, config.count_column), bool(config.count_column)
+            )
             exact_count = None
             aligned = _value(fields, indexes, "sequence_alignment")
             stage, reason = "", ""
@@ -362,7 +470,11 @@ def read_input(path: str | Path, config: InputConfig) -> InputData:
                 stage, reason = "quality", "unknown_base_in_alignment"
             elif apply_abundance_filter:
                 exact = _value(fields, indexes, nucleotide_field).upper()
-                partition = _value(fields, indexes, config.partition_column).strip() if config.partition_column else ""
+                partition = (
+                    _value(fields, indexes, config.partition_column).strip()
+                    if config.partition_column
+                    else ""
+                )
                 if not exact:
                     stage, reason = "abundance", "missing_exact_nt_for_filter"
                 else:
@@ -372,16 +484,30 @@ def read_input(path: str | Path, config: InputConfig) -> InputData:
             record = InputRow(number, sid, source_id, count, id_status, exact_count)
             rows.append(record)
             if not reason:
-                row = {name: fields[index] for name, index in annotation_indexes.items()}
-                if config.require_productive and boolean(row.get("productive", "")) is not True:
+                row = {
+                    name: fields[index] for name, index in annotation_indexes.items()
+                }
+                if (
+                    config.require_productive
+                    and boolean(row.get("productive", "")) is not True
+                ):
                     stage, reason = "productivity", "not_productive"
                 else:
-                    seq, stage, reason = _sequence(record, row, config, imgt, has_j_alignment)
+                    seq, stage, reason = _sequence(
+                        record, row, config, imgt, has_j_alignment
+                    )
                     if seq is not None:
                         sequences.append(seq)
             if reason:
                 exclusions.append(Exclusion(sid, reason, stage, number))
-    return InputData(rows, sequences, exclusions, "imgt" if imgt else "airr", nucleotide_field, has_j_alignment)
+    return InputData(
+        rows,
+        sequences,
+        exclusions,
+        "imgt" if imgt else "airr",
+        nucleotide_field,
+        has_j_alignment,
+    )
 
 
 def read_airr(
@@ -422,22 +548,41 @@ def write_clone_tables(
                     suffix += 1
                 renamed[field] = candidate
                 used.add(candidate)
-            header = [renamed.get(field, field) for field in fields] + list(ASSIGNMENT_COLUMNS)
-            with (directory.parent / "unassigned.tsv").open("w", encoding="utf-8", newline="") as out:
+            header = [renamed.get(field, field) for field in fields] + list(
+                ASSIGNMENT_COLUMNS
+            )
+            with (directory.parent / "unassigned.tsv").open(
+                "w", encoding="utf-8", newline=""
+            ) as out:
                 unassigned = csv.writer(out, delimiter="\t", lineterminator="\n")
                 unassigned.writerow([*header, UNASSIGNED_COLUMN])
                 for record, raw in zip(records, source_rows, strict=True):
                     clone = clone_by_id.get(record.id, "")
-                    appended = [record.number, clone, clonotype_by_id.get(record.id, "")]
+                    appended = [
+                        record.number,
+                        clone,
+                        clonotype_by_id.get(record.id, ""),
+                    ]
                     if not clone:
-                        original = raw if len(raw) == len(fields) else (
-                            raw[:len(fields)] + [""] * max(0, len(fields) - len(raw))
+                        original = (
+                            raw
+                            if len(raw) == len(fields)
+                            else (
+                                raw[: len(fields)]
+                                + [""] * max(0, len(fields) - len(raw))
+                            )
                         )
-                        extra = json.dumps(raw, ensure_ascii=False) if len(raw) != len(fields) else ""
+                        extra = (
+                            json.dumps(raw, ensure_ascii=False)
+                            if len(raw) != len(fields)
+                            else ""
+                        )
                         unassigned.writerow([*original, *appended, extra])
                         continue
                     if len(raw) != len(fields):
-                        raise ValueError(f"Input changed during export at row {record.number}")
+                        raise ValueError(
+                            f"Input changed during export at row {record.number}"
+                        )
                     if clone in open_files:
                         file, writer = open_files.pop(clone)
                     else:
@@ -445,7 +590,9 @@ def write_clone_tables(
                             oldest_file, _ = open_files.popitem(last=False)[1]
                             oldest_file.close()
                         file = (directory / f"{clone}.tsv").open(
-                            "a" if clone in created else "w", newline="", encoding="utf-8"
+                            "a" if clone in created else "w",
+                            newline="",
+                            encoding="utf-8",
                         )
                         writer = csv.writer(file, delimiter="\t", lineterminator="\n")
                         if clone not in created:
@@ -460,3 +607,12 @@ def write_clone_tables(
         for file, _ in open_files.values():
             file.close()
     return fields, header, renamed
+
+
+def write_tsv(path: Path, fields, records) -> None:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(
+            handle, fieldnames=fields, delimiter="\t", lineterminator="\n"
+        )
+        writer.writeheader()
+        writer.writerows(records)

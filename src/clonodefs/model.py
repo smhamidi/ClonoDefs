@@ -32,6 +32,7 @@ class Sequence:
     tree_nt_source: str = ""
     j_nt: str = ""
     germline_nt: str = ""
+    germline_source: str = ""
     j_identity: float | None = None
     d_identity: float | None = None
     partition: str = ""

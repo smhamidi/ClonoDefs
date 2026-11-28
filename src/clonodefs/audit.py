@@ -61,6 +61,7 @@ METRICS = {
 
 TREE_STATES = {
     "written": "Tree written",
+    "no_qualifying_clonotypes": "This clone had no clonotypes under the selected preset",
     "no_representative_nucleotide_sequence": "No clonotype had a usable V(D)J sequence for this tree",
     "no_germline_reference": "No selected clonotype had an annotated germline reference",
     "missing_alignment_tool": "MUSCLE was unavailable",
@@ -82,17 +83,19 @@ def stage_totals(data: InputData, exclusions: list[Exclusion]) -> list[dict]:
     for stage, title in STAGES.items():
         counts = reasons[stage]
         excluded_rows = sum(counts.values())
-        stages.append({
-            "stage": stage,
-            "description": title,
-            "rows_entered": row_count,
-            "rows_continuing": row_count - excluded_rows,
-            "rows_excluded": excluded_rows,
-            "known_reads_entered": reads,
-            "known_reads_continuing": reads - excluded_reads[stage],
-            "known_reads_excluded": excluded_reads[stage],
-            "reasons": dict(sorted(counts.items())),
-        })
+        stages.append(
+            {
+                "stage": stage,
+                "description": title,
+                "rows_entered": row_count,
+                "rows_continuing": row_count - excluded_rows,
+                "rows_excluded": excluded_rows,
+                "known_reads_entered": reads,
+                "known_reads_continuing": reads - excluded_reads[stage],
+                "known_reads_excluded": excluded_reads[stage],
+                "reasons": dict(sorted(counts.items())),
+            }
+        )
         row_count -= excluded_rows
         reads -= excluded_reads[stage]
     return stages
@@ -112,25 +115,30 @@ def _policy_notes(config: Config, data: InputData) -> list[str]:
         f"- {'Excluded' if inp.reject_ambiguous_alignment else 'Retained'} rows with an unknown base (N) in the nucleotide alignment.",
         (
             f"- Required {inp.minimum_exact_nt_count:,} observations of an identical nucleotide sequence in `{data.exact_count_source}`."
-            if inp.minimum_exact_nt_count > 1 else "- The minimum exact-sequence count filter was off."
+            if inp.minimum_exact_nt_count > 1
+            else "- The minimum exact-sequence count filter was off."
         ),
         (
             "- Required explicit productive annotation."
-            if inp.require_productive else "- Both productive and nonproductive records could enter clone assignment."
+            if inp.require_productive
+            else "- Both productive and nonproductive records could enter clone assignment."
         ),
         (
             "- Used the first reported V and J calls and kept all alternatives in the output."
-            if inp.ambiguous_call_policy == "first" else "- Excluded records with V or J calls spanning multiple genes."
+            if inp.ambiguous_call_policy == "first"
+            else "- Excluded records with V or J calls spanning multiple genes."
         ),
         f"- Used {mode} within V/J {clone.v_j_level} groups at a {clone.cdr3_similarity_threshold:.2%} threshold using {METRICS[clone.similarity_metric]}.",
     ]
     if inp.partition_column:
-        notes.append(f"- Grouped records separately by the `{inp.partition_column}` column.")
+        notes.append(
+            f"- Grouped records separately by the `{inp.partition_column}` column."
+        )
     if inp.require_j_alignment:
         notes.append(
             "- Required a J nucleotide alignment where the input provided that column."
-            if data.has_j_alignment else
-            "- The input has no J nucleotide alignment column. Clone grouping proceeded using V, J and CDR3 annotations."
+            if data.has_j_alignment
+            else "- The input has no J nucleotide alignment column. Clone grouping proceeded using V, J and CDR3 annotations."
         )
     if inp.require_unambiguous_cdr3:
         notes.append("- Required CDR3 strings made up of the 20 standard amino acids.")
@@ -146,26 +154,42 @@ def _policy_notes(config: Config, data: InputData) -> list[str]:
         }[presets.l1.nucleotide_source]
         coverage = (
             "required explicit confirmation of complete coverage"
-            if presets.l1.coverage == "require_confirmed" else
-            "excluded records explicitly marked incomplete"
+            if presets.l1.coverage == "require_confirmed"
+            else "excluded records explicitly marked incomplete"
         )
-        notes.append(f"- Grouped identical V(D)J nucleotide sequences using {source} and {coverage}.")
+        notes.append(
+            f"- Grouped identical V(D)J nucleotide sequences using {source} and {coverage}."
+        )
     elif presets.definition == "L2":
         l2 = presets.l2
         d_rule = "for every chain" if l2.d_allele == "required" else "for heavy chains"
-        ambiguity = "required single allele calls" if l2.ambiguous_alleles == "exclude" else "used the first reported alleles"
-        notes.append(f"- Compared allele calls and exact CDR3 amino acids, required D {d_rule}, and {ambiguity}.")
+        ambiguity = (
+            "required single allele calls"
+            if l2.ambiguous_alleles == "exclude"
+            else "used the first reported alleles"
+        )
+        notes.append(
+            f"- Compared allele calls and exact CDR3 amino acids, required D {d_rule}, and {ambiguity}."
+        )
         if l2.check_anchors:
-            notes.append(f"- Required a junction starting with {l2.v_anchor}, ending with one of {', '.join(l2.j_anchors)}, and matching the intervening CDR3.")
+            notes.append(
+                f"- Required a junction starting with {l2.v_anchor}, ending with one of {', '.join(l2.j_anchors)}, and matching the intervening CDR3."
+            )
         if l2.require_in_frame:
             notes.append("- Required an explicit in-frame junction annotation.")
     elif presets.definition == "L3":
         level = presets.l3.v_j_level
-        field = "the CDR3 alone within each clone" if level == "cdr3_only" else f"V/J {level} and the exact CDR3"
+        field = (
+            "the CDR3 alone within each clone"
+            if level == "cdr3_only"
+            else f"V/J {level} and the exact CDR3"
+        )
         notes.append(f"- Compared {field}.")
     else:
         length = " and the same CDR3 length" if presets.definition == "L5" else ""
-        notes.append(f"- Required the same V gene{length} and at least {presets.threshold:.2%} similarity using {METRICS[presets.metric]}.")
+        notes.append(
+            f"- Required the same V gene{length} and at least {presets.threshold:.2%} similarity using {METRICS[presets.metric]}."
+        )
     return notes
 
 
@@ -199,17 +223,30 @@ def write_report(
         "| --- | ---: | ---: | ---: |",
     ]
     for stage in trace["stages"]:
-        lines.append(f"| {stage['description']} | {stage['rows_entered']:,} | {stage['rows_continuing']:,} | {stage['rows_excluded']:,} |")
-    lines.extend(["", "A row that stopped is still in the export. Each row is counted at its first stopping stage."])
+        lines.append(
+            f"| {stage['description']} | {stage['rows_entered']:,} | {stage['rows_continuing']:,} | {stage['rows_excluded']:,} |"
+        )
+    lines.extend(
+        [
+            "",
+            "A row that stopped is still in the export. Each row is counted at its first stopping stage.",
+        ]
+    )
     if trace["input_rows_without_valid_count"]:
-        lines.append(f"{trace['input_rows_without_valid_count']:,} rows had no valid read count. The table above counts rows.")
+        lines.append(
+            f"{trace['input_rows_without_valid_count']:,} rows had no valid read count. The table above counts rows."
+        )
     if trace["generated_or_disambiguated_ids"]:
-        lines.append(f"The pipeline generated or disambiguated {trace['generated_or_disambiguated_ids']:,} analysis IDs. The original IDs are in the source export.")
-    lines.extend([
-        "",
-        "### Why rows stopped",
-        "",
-    ])
+        lines.append(
+            f"The pipeline generated or disambiguated {trace['generated_or_disambiguated_ids']:,} analysis IDs. The original IDs are in the source export."
+        )
+    lines.extend(
+        [
+            "",
+            "### Why rows stopped",
+            "",
+        ]
+    )
     has_exclusions = False
     for stage in trace["stages"]:
         if stage["reasons"]:
@@ -219,38 +256,75 @@ def write_report(
                 lines.append(f"- **{count:,}** — {REASONS[reason]}")
             lines.append("")
     if not has_exclusions:
-        lines.extend(["Every input row received a clone and a clonotype assignment.", ""])
+        lines.extend(
+            ["Every input row received a clone and a clonotype assignment.", ""]
+        )
     lines.extend(["## Settings used", "", *_policy_notes(config, data), ""])
-    if config.clone.algorithm == "bdive" and config.clone.refine and config.clone.refinement_passes:
-        lines.append(f"Refinement examined up to {config.clone.refinement_passes} passes per V/J group and moved {trace['refined_rows']:,} rows at least once. The number of clones went from {trace['initial_clone_count']:,} to {clones:,}.")
+    if (
+        config.clone.algorithm == "bdive"
+        and config.clone.refine
+        and config.clone.refinement_passes
+    ):
+        lines.append(
+            f"Refinement examined up to {config.clone.refinement_passes} passes per V/J group and moved {trace['refined_rows']:,} rows at least once. The number of clones went from {trace['initial_clone_count']:,} to {clones:,}."
+        )
     else:
         lines.append("Clone refinement was off.")
     ambiguity = manifest["eligible_ambiguous_call_rows"]
-    lines.append(f"Among clone-assigned rows, {ambiguity['v']:,} had multiple V candidates, {ambiguity['d']:,} had multiple D candidates, and {ambiguity['j']:,} had multiple J candidates.")
+    lines.append(
+        f"Among clone-assigned rows, {ambiguity['v']:,} had multiple V candidates, {ambiguity['d']:,} had multiple D candidates, and {ambiguity['j']:,} had multiple J candidates."
+    )
     lines.extend(["", "## Distance trees", ""])
+    if config.tree.enabled and config.tree.top_clones:
+        root_style = {
+            "starter": "the germline assembled from the highest-ranked reference",
+            "most_abundant_clonotype": "the representative of the most abundant clonotype",
+            "highest_v_identity": "the representative with the highest V identity",
+        }[config.root_method]
+        alignment = (
+            "MUSCLE multiple alignment"
+            if config.tree.alignment == "muscle"
+            else "built-in sequence comparison"
+        )
+        lines.extend(
+            [
+                f"Requested trees for up to {config.tree.top_clones} clones and {config.tree.max_clonotypes_per_clone} clonotypes per clone.",
+                f"The selected root is {root_style}. Distances use {METRICS[config.tree.distance_metric]} with {alignment}.",
+                "",
+            ]
+        )
     if not manifest["trees"]:
         lines.append("Tree generation was off or no clones were available.")
     else:
-        lines.extend([
-            "| Clone | Result | Root | Clonotypes in tree |",
-            "| --- | --- | --- | ---: |",
-        ])
+        lines.extend(
+            [
+                "| Clone | Result | Root | Clonotypes in tree |",
+                "| --- | --- | --- | ---: |",
+            ]
+        )
         for tree in manifest["trees"]:
             status = TREE_STATES[tree["status"]]
             root = tree.get("root_representative_id", "—")
-            lines.append(f"| {tree['clone_id']} | {status} | {root.replace('|', '&#124;')} | {tree.get('selected_clonotypes', tree.get('nodes', 0))} |")
+            lines.append(
+                f"| {tree['clone_id']} | {status} | {root.replace('|', '&#124;')} | {tree['clonotypes_in_tree']} |"
+            )
         lines.append("")
-        lines.append("See the manifest for tree selection and sequence-coverage counts.")
-    lines.extend([
-        "",
-        "## Find a particular row",
-        "",
-        "Use the input row number to connect the source data, assignment decisions, and exports.",
-        "",
-        "- [Assignments](assignments.tsv) gives the result and reason for every input row.",
-        "- [Exclusions](excluded.tsv) lists rows that stopped and the stage where they stopped.",
-        "- [Clone exports](clones/) contain all rows assigned to each clone, including rows without a clonotype.",
-        "- [Unassigned source rows](unassigned.tsv) contains the original values for rows without a clone.",
-        "- [Stage totals](stages.tsv) and the [manifest](manifest.json) record the settings and counts for reuse.",
-    ])
+        lines.append(
+            "See the manifest for tree selection and sequence-coverage counts."
+        )
+    lines.extend(
+        [
+            "",
+            "## Find a particular row",
+            "",
+            "Use the input row number to connect the source data, assignment decisions, and exports.",
+            "",
+            "- [Assignments](assignments.tsv) gives the result and reason for every input row.",
+            "- [Exclusions](excluded.tsv) lists rows that stopped and the stage where they stopped.",
+            "- [Clone exports](clones/) contain all rows assigned to each clone, including rows without a clonotype.",
+            "- [Unassigned source rows](unassigned.tsv) contains the original values for rows without a clone.",
+            "- [Tree decisions](tree_status.tsv) gives the tree outcome for each clonotype.",
+            "- [Stage totals](stages.tsv) and the [manifest](manifest.json) record the settings and counts for reuse.",
+        ]
+    )
     destination.write_text("\n".join(lines) + "\n", encoding="utf-8")

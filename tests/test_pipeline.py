@@ -1,10 +1,10 @@
 import csv
-from dataclasses import replace
 import gzip
 import io
 import json
-from pathlib import Path
 import zipfile
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -15,7 +15,13 @@ from clonodefs.config import (
     TreeConfig,
     load_config,
 )
-from clonodefs.io import InputRow, parse_call, parse_calls, read_airr, write_clone_tables
+from clonodefs.io import (
+    InputRow,
+    parse_call,
+    parse_calls,
+    read_airr,
+    write_clone_tables,
+)
 from clonodefs.pipeline import run
 from clonodefs.similarity import edit_distance
 from clonodefs.tree import distance, newick, pairwise_align, spanning_tree
@@ -72,7 +78,7 @@ def test_cross_gene_call_policy_is_explicit(tmp_path):
 def test_mixed_heavy_and_light_chain_calls_are_excluded(tmp_path):
     path = tmp_path / "mixed.tsv"
     path.write_text(
-        "sequence_id\tv_call\tj_call\tcdr3_aa\n" "a\tIGHV3-23*01\tIGKJ1*01\tAAAA\n"
+        "sequence_id\tv_call\tj_call\tcdr3_aa\na\tIGHV3-23*01\tIGKJ1*01\tAAAA\n"
     )
     rows, exclusions, _ = read_airr(path, input_config(path=str(path)))
     assert rows == []
@@ -102,7 +108,9 @@ def test_airr_coordinate_extraction_counts_and_filter(tmp_path):
         "b\tIGHV3-23*01\tIGHJ4*01\tAAAA\tNNACGTNN\t3\t6\t3\n"
         "c\tIGHV3-23*01\tIGHJ4*01\tAAAA\tNNACGANN\t3\t6\t1\n"
     )
-    config = input_config(path=str(path), count_column="reads", minimum_exact_nt_count=2)
+    config = input_config(
+        path=str(path), count_column="reads", minimum_exact_nt_count=2
+    )
     rows, excluded, stats = read_airr(path, config)
     assert [r.id for r in rows] == ["a", "b"]
     assert [r.vdj_nt for r in rows] == ["ACGT", "ACGT"]
@@ -118,8 +126,7 @@ def test_zip_ignores_macos_metadata_entry(tmp_path):
     with zipfile.ZipFile(archive, "w") as handle:
         handle.writestr(
             "sample.tsv",
-            "sequence_id\tv_call\tj_call\tcdr3_aa\n"
-            "s1\tIGHV3-23*01\tIGHJ4*01\tAAAA\n",
+            "sequence_id\tv_call\tj_call\tcdr3_aa\ns1\tIGHV3-23*01\tIGHJ4*01\tAAAA\n",
         )
         handle.writestr("__MACOSX/._sample.tsv", "metadata")
     rows, exclusions, _ = read_airr(archive, input_config(path=str(archive)))
@@ -130,10 +137,12 @@ def test_zip_ignores_macos_metadata_entry(tmp_path):
 def test_clonotype_representative_exists_without_tree_sequence(tmp_path):
     source = tmp_path / "minimal.tsv"
     source.write_text(
-        "sequence_id\tv_call\tj_call\tcdr3_aa\n" "a\tIGHV3-23*01\tIGHJ4*01\tAAAA\n"
+        "sequence_id\tv_call\tj_call\tcdr3_aa\na\tIGHV3-23*01\tIGHJ4*01\tAAAA\n"
     )
     output = tmp_path / "result"
-    config = Config(input=input_config(path=str(source)), tree=TreeConfig(enabled=False))
+    config = Config(
+        input=input_config(path=str(source)), tree=TreeConfig(enabled=False)
+    )
     run(config, source, output)
     with (output / "clonotypes.tsv").open() as handle:
         row = next(csv.DictReader(handle, delimiter="\t"))
@@ -231,7 +240,8 @@ def test_clone_tables_preserve_source_columns_and_definition_exclusions(
         "unassigned_file": "unassigned.tsv",
         "unassigned_rows": 1,
         "source_columns": original_columns,
-        "exported_columns": original_columns + ["input_row", "clone_id", "clonotype_id"],
+        "exported_columns": original_columns
+        + ["input_row", "clone_id", "clonotype_id"],
         "source_column_renames": {},
         "appended_columns": ["input_row", "clone_id", "clonotype_id"],
     }
@@ -244,7 +254,11 @@ def test_clone_tables_preserve_source_columns_and_definition_exclusions(
     for clone_file in sorted((result / "clones").glob("*.tsv")):
         with clone_file.open(newline="") as handle:
             reader = csv.DictReader(handle, delimiter="\t")
-            assert reader.fieldnames == original_columns + ["input_row", "clone_id", "clonotype_id"]
+            assert reader.fieldnames == original_columns + [
+                "input_row",
+                "clone_id",
+                "clonotype_id",
+            ]
             for exported in reader:
                 sid = exported["sequence_id"]
                 exported_ids.append(sid)
@@ -281,15 +295,18 @@ def test_clone_export_handles_more_clones_than_open_file_limit(tmp_path):
         for round_ in range(2)
         for index in range(70)
     }
-    records = [
-        InputRow(number, sid, sid, 1)
-        for number, sid in enumerate(clones, 1)
-    ]
+    records = [InputRow(number, sid, sid, 1) for number, sid in enumerate(clones, 1)]
     source_fields, exported_fields, renames = write_clone_tables(
         source, tmp_path / "clones", records, clones, {}, max_open_files=3
     )
     assert source_fields == ["sequence_id", "extra"]
-    assert exported_fields == ["sequence_id", "extra", "input_row", "clone_id", "clonotype_id"]
+    assert exported_fields == [
+        "sequence_id",
+        "extra",
+        "input_row",
+        "clone_id",
+        "clonotype_id",
+    ]
     assert renames == {}
     assert len(list((tmp_path / "clones").glob("*.tsv"))) == 70
     with (tmp_path / "clones" / "C000069.tsv").open() as handle:
@@ -332,7 +349,7 @@ def test_alignment_and_tree_deterministic():
     assert distance(sequences["root"], sequences["one"]) == 1
     edges = spanning_tree(sequences, "root", {"root": 3, "one": 2, "two": 1})
     assert len(edges) == 2
-    assert set((e.parent, e.child) for e in edges) == {("root", "one"), ("root", "two")}
+    assert {(e.parent, e.child) for e in edges} == {("root", "one"), ("root", "two")}
     assert newick(edges, "root").endswith("'root';\n")
 
 
@@ -348,7 +365,7 @@ def test_indels_do_not_distort_mst_distance_or_topology():
     ]
 
 
-def test_bit_vector_distance_matches_independent_dynamic_programming():
+def test_edit_distance_matches_independent_dynamic_programming():
     def reference_distance(a: str, b: str) -> int:
         costs = list(range(len(b) + 1))
         for i, left in enumerate(a, 1):
@@ -395,21 +412,25 @@ def test_real_airr_excerpt_end_to_end_all_definitions(tmp_path):
             with path.open() as handle:
                 exported_rows += sum(1 for _ in csv.DictReader(handle, delimiter="\t"))
         assert exported_rows == manifest["input_stats"]["eligible_rows"]
-        assert sum(bool(r["clonotype_id"]) for r in rows) + sum(
-            manifest["exclusion_reasons"].get(k, 0)
-            for k in (
-                "missing_full_vdj_nt",
-                "incomplete_vdj",
-                "missing_imgt_allele",
-                "missing_imgt_anchors",
-                "junction_frame_not_confirmed",
-                "inconsistent_junction_cdr3",
-                "inconsistent_imgt_locus",
-                "unconfirmed_vdj_coverage",
-                "ambiguous_imgt_allele",
-                "missing_d_allele",
+        assert (
+            sum(bool(r["clonotype_id"]) for r in rows)
+            + sum(
+                manifest["exclusion_reasons"].get(k, 0)
+                for k in (
+                    "missing_full_vdj_nt",
+                    "incomplete_vdj",
+                    "missing_imgt_allele",
+                    "missing_imgt_anchors",
+                    "junction_frame_not_confirmed",
+                    "inconsistent_junction_cdr3",
+                    "inconsistent_imgt_locus",
+                    "unconfirmed_vdj_coverage",
+                    "ambiguous_imgt_allele",
+                    "missing_d_allele",
+                )
             )
-        ) == manifest["input_stats"]["eligible_rows"]
+            == manifest["input_stats"]["eligible_rows"]
+        )
         assert (output / "manifest.json").is_file()
         assert (
             json.loads((output / "manifest.json").read_text())["config"]["clonotype"][
@@ -440,7 +461,7 @@ def test_per_definition_settings_are_loaded_from_toml(tmp_path):
     settings = tmp_path / "analysis.toml"
     settings.write_text(
         '[input]\npath = "x.tsv"\n[clonotype]\ndefinition = "L5"\n'
-        '[clonotype.l4]\nsimilarity_threshold = 0.84\n[clonotype.l5]\nsimilarity_threshold = 0.91\n'
+        "[clonotype.l4]\nsimilarity_threshold = 0.84\n[clonotype.l5]\nsimilarity_threshold = 0.91\n"
         '[root]\nmethod = "highest_v_identity"\n'
     )
     config = load_config(settings)
@@ -463,7 +484,9 @@ def test_default_filter_uses_starter_abundance_and_keeps_alternative_calls(tmp_p
     )
     rows, excluded, _ = read_airr(source, InputConfig())
     assert [row.id for row in rows] == [f"keep{i}" for i in range(4)]
-    assert all(row.v_gene == "IGHV3-23" and len(row.v_call_candidates) == 2 for row in rows)
+    assert all(
+        row.v_gene == "IGHV3-23" and len(row.v_call_candidates) == 2 for row in rows
+    )
     assert {item.sequence_id: item.reason for item in excluded} == {
         "singleton": "below_minimum_exact_nt_count",
         "unknown": "unknown_base_in_alignment",
@@ -482,7 +505,10 @@ def test_audit_preserves_every_row_even_if_no_clonotypes_qualify(tmp_path):
     )
     dest = tmp_path / "audit"
     manifest = run(
-        Config(input=input_config(path=str(source)), clonotype=replace(Config().clonotype, definition="L2")),
+        Config(
+            input=input_config(path=str(source)),
+            clonotype=replace(Config().clonotype, definition="L2"),
+        ),
         source,
         dest,
     )
@@ -491,8 +517,15 @@ def test_audit_preserves_every_row_even_if_no_clonotypes_qualify(tmp_path):
     with (dest / "assignments.tsv").open() as file:
         assignments = list(csv.DictReader(file, delimiter="\t"))
     assert [int(row["input_row"]) for row in assignments] == [1, 2, 3, 4, 5]
-    assert [row["id_status"] for row in assignments[:3]] == ["original", "duplicate", "missing"]
-    assert [row["stopped_at"] for row in assignments] == ["clonotypes"] * 3 + ["quality", "input"]
+    assert [row["id_status"] for row in assignments[:3]] == [
+        "original",
+        "duplicate",
+        "missing",
+    ]
+    assert [row["stopped_at"] for row in assignments] == ["clonotypes"] * 3 + [
+        "quality",
+        "input",
+    ]
     with (dest / "unassigned.tsv").open() as file:
         unassigned = list(csv.DictReader(file, delimiter="\t"))
     assert [row["input_row"] for row in unassigned] == ["4", "5"]
@@ -501,7 +534,10 @@ def test_audit_preserves_every_row_even_if_no_clonotypes_qualify(tmp_path):
     with next((dest / "clones").glob("*.tsv")).open() as file:
         cloned = list(csv.DictReader(file, delimiter="\t"))
     assert [row["sequence_id"] for row in cloned] == ["same", "same", ""]
-    assert "The nucleotide alignment contains an unknown base" in (dest / "run_report.md").read_text()
+    assert (
+        "The nucleotide alignment contains an unknown base"
+        in (dest / "run_report.md").read_text()
+    )
     assert sum(stage["rows_excluded"] for stage in manifest["trace"]["stages"]) == 5
 
 
@@ -509,16 +545,19 @@ def test_official_imgt_archive_layouts_and_prefixed_csv(tmp_path):
     import tarfile
 
     table = (
-        "Seq_ID,imgt_airr_v_call,imgt_airr_j_call,imgt_airr_cdr3_aa,imgt_airr_sequence_alignment\n"
-        "s1,IGHV3-23*01,IGHJ4*01,AAAA,A.CGT\n"
-    ).encode()
+        b"Seq_ID,imgt_airr_v_call,imgt_airr_j_call,imgt_airr_cdr3_aa,imgt_airr_sequence_alignment\n"
+        b"s1,IGHV3-23*01,IGHJ4*01,AAAA,A.CGT\n"
+    )
     zip_path = tmp_path / "imgt.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
         archive.writestr("nested/data.csv", table)
         archive.writestr("nested/Parameters.txt", "version and settings")
     tar_path = tmp_path / "imgt.txz"
     with tarfile.open(tar_path, "w:xz") as archive:
-        for name, content in (("vquest/data.csv", table), ("vquest/11_Parameters.txt", b"params")):
+        for name, content in (
+            ("vquest/data.csv", table),
+            ("vquest/11_Parameters.txt", b"params"),
+        ):
             info = tarfile.TarInfo(name)
             info.size = len(content)
             archive.addfile(info, io.BytesIO(content))
@@ -528,3 +567,122 @@ def test_official_imgt_archive_layouts_and_prefixed_csv(tmp_path):
         assert [(row.id, row.vdj_source, row.vdj_nt) for row in rows] == [
             ("s1", "imgt_alignment", "ACGT")
         ]
+
+
+def test_tree_root_uses_annotated_germline_and_logs_partial_coverage(tmp_path):
+    from clonodefs.config import CloneConfig
+
+    fields = [
+        "sequence_id",
+        "v_call",
+        "d_call",
+        "j_call",
+        "cdr3_aa",
+        "sequence_alignment",
+        "complete_vdj",
+        "v_identity",
+        "j_identity",
+        "d_identity",
+        "v_germline_alignment",
+        "d_germline_alignment",
+        "j_germline_alignment",
+        "np1",
+        "np2",
+    ]
+    source = tmp_path / "tree.tsv"
+    with source.open("w", newline="") as stream:
+        writer = csv.writer(stream, delimiter="\t")
+        writer.writerow(fields)
+        writer.writerows(
+            [
+                (
+                    "a",
+                    "IGHV3-23*01",
+                    "IGHD2-2*01",
+                    "IGHJ4*01",
+                    "AAAA",
+                    "AACCGGTT",
+                    "T",
+                    90,
+                    90,
+                    90,
+                    "AA",
+                    "C",
+                    "TT",
+                    "C",
+                    "GG",
+                ),
+                (
+                    "b",
+                    "IGHV3-23*01",
+                    "IGHD2-2*01",
+                    "IGHJ4*01",
+                    "AAAC",
+                    "CACCGGTT",
+                    "T",
+                    99,
+                    99,
+                    99,
+                    "TA",
+                    "C",
+                    "TT",
+                    "C",
+                    "GG",
+                ),
+                (
+                    "c",
+                    "IGHV3-23*01",
+                    "IGHD2-2*01",
+                    "IGHJ4*01",
+                    "AAAD",
+                    "CCGGTT",
+                    "F",
+                    100,
+                    100,
+                    100,
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                ),
+            ]
+        )
+    out = tmp_path / "out"
+    manifest = run(
+        Config(
+            input=input_config(path=str(source), source="imgt"),
+            clone=CloneConfig(cdr3_similarity_threshold=0.70, refine=False),
+            tree=TreeConfig(alignment="pairwise", distance_metric="levenshtein"),
+        ),
+        source,
+        out,
+    )
+    tree = manifest["trees"][0]
+    assert tree["root_type"] == "inferred_germline"
+    assert tree["root_representative_id"] == "b"
+    assert tree["root_sequence_source"] == "germline_segments_with_annotated_junction"
+    assert tree["clonotypes_in_tree"] == 2
+    assert tree["nodes"] == 3
+    assert tree["clonotype_decisions"] == {"missing_tree_sequence": 1, "written": 2}
+    assert "TACCGGTT" in next((out / "trees").glob("*_edge_alignments.tsv")).read_text()
+
+
+def test_unavailable_muscle_preserves_completed_assignments(tmp_path):
+    from clonodefs.config import RootConfig
+
+    source = tmp_path / "input.tsv"
+    source.write_text(
+        "sequence_id\tv_call\tj_call\tcdr3_aa\tsequence_alignment\tcomplete_vdj\n"
+        "a\tIGHV3-23*01\tIGHJ4*01\tAAAA\tACGT\tT\n"
+    )
+    config = Config(
+        input=input_config(path=str(source), source="imgt"),
+        root=RootConfig(method="most_abundant_clonotype"),
+        tree=TreeConfig(muscle_executable=str(tmp_path / "missing")),
+    )
+    out = tmp_path / "result"
+    manifest = run(config, source, out)
+    assert manifest["clonotype_count"] == 1
+    assert manifest["trees"][0]["status"] == "missing_alignment_tool"
+    assert "MUSCLE was unavailable" in (out / "run_report.md").read_text()

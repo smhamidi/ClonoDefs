@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from functools import lru_cache
 
-from Levenshtein import distance as levenshtein_distance, median
+from Levenshtein import distance as levenshtein_distance
+from Levenshtein import median
 
 from .config import CloneConfig
 from .model import Sequence
@@ -26,7 +27,10 @@ class ConsensusCluster:
         for counts, char in zip(self.counts, cdr3):
             counts[char] += 1
         self.consensus = "".join(
-            min(counts, key=lambda char: (-counts[char], AMINO_ACID_ORDER.get(char, 99), char))
+            min(
+                counts,
+                key=lambda char: (-counts[char], AMINO_ACID_ORDER.get(char, 99), char),
+            )
             for counts in self.counts
         )
 
@@ -122,7 +126,11 @@ def _refine(
         if len(variants) < 2:
             break
         eligible = [[key for key in group if key[2]] for group in variants]
-        centers = {i: median([key[1] for key in group]) for i, group in enumerate(eligible) if group}
+        centers = {
+            i: median([key[1] for key in group])
+            for i, group in enumerate(eligible)
+            if group
+        }
         if len(centers) < 2:
             break
         transfers = []
@@ -144,7 +152,9 @@ def _refine(
                 if len(nearest[1]) != len(sequence[1]):
                     continue
                 between = distance(sequence, nearest)
-                within = sum(distance(sequence, key) for key in members if key != sequence)
+                within = sum(
+                    distance(sequence, key) for key in members if key != sequence
+                )
                 if between * (len(members) - 1) < within:
                     transfers.append((neighbor, target, nearest))
                     reserved.add((neighbor, nearest))
@@ -156,7 +166,9 @@ def _refine(
             variants[target].setdefault(key, []).extend(records)
             moved.update(seq.id for seq in records)
         variants = [group for group in variants if group]
-    return [[seq for records in group.values() for seq in records] for group in variants], moved
+    return [
+        [seq for records in group.values() for seq in records] for group in variants
+    ], moved
 
 
 def cluster_block(

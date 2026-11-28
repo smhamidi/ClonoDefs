@@ -6,7 +6,10 @@ The trees summarize observed representatives. They do not infer ancestors.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
+
+from Levenshtein import hamming
 
 from .model import Sequence
 from .similarity import edit_distance
@@ -67,9 +70,12 @@ def pairwise_align(reference: str, query: str) -> tuple[str, str]:
 
 
 def spanning_tree(
-    sequences: dict[str, str], root_id: str, abundance: dict[str, int]
+    sequences: dict[str, str],
+    root_id: str,
+    abundance: dict[str, int],
+    score: Callable[[str, str], int] = distance,
 ) -> list[Edge]:
-    """Prim MST on direct pairwise edit distances, rooted at root_id.
+    """Prim MST for the selected distance, rooted at root_id.
 
     Abundance breaks ties in tree edge selection only. It does not affect
     clone or clonotype membership. IDs provide the final stable tie break.
@@ -82,7 +88,7 @@ def spanning_tree(
     best: dict[str, tuple[int, int, str]] = {}
     for child in unseen:
         best[child] = (
-            distance(sequences[root_id], sequences[child]),
+            score(sequences[root_id], sequences[child]),
             -abundance[root_id] - abundance[child],
             root_id,
         )
@@ -94,13 +100,16 @@ def spanning_tree(
         unseen.remove(child)
         for other in unseen:
             candidate = (
-                distance(sequences[child], sequences[other]),
+                score(sequences[child], sequences[other]),
                 -abundance[child] - abundance[other],
                 child,
             )
-            if candidate < best[other]:
-                best[other] = candidate
+            best[other] = min(best[other], candidate)
     return edges
+
+
+def hamming_distance(a: str, b: str) -> int:
+    return hamming(a, b, pad=False)
 
 
 def newick(edges: list[Edge], root: str) -> str:
@@ -111,18 +120,28 @@ def newick(edges: list[Edge], root: str) -> str:
     def quote(label: str) -> str:
         return "'" + label.replace("'", "''") + "'"
 
-    def render(node: str) -> str:
+    parts = []
+    pending: list[str | tuple[str, int | None]] = [(root, None)]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            parts.append(item)
+            continue
+        node, distance_to_parent = item
+        label = quote(node)
+        if distance_to_parent is not None:
+            label += f":{distance_to_parent}"
         offspring = sorted(children.get(node, []))
-        subtree = (
-            "("
-            + ",".join(f"{render(child)}:{length}" for child, length in offspring)
-            + ")"
-            if offspring
-            else ""
-        )
-        return subtree + quote(node)
-
-    return render(root) + ";\n"
+        if not offspring:
+            parts.append(label)
+            continue
+        parts.append("(")
+        pending.append(")" + label)
+        for index in range(len(offspring) - 1, -1, -1):
+            pending.append(offspring[index])
+            if index:
+                pending.append(",")
+    return "".join(parts) + ";\n"
 
 
 def choose_representatives(
@@ -131,6 +150,7 @@ def choose_representatives(
     *,
     require_tree_nt: bool = False,
     prefer_v_identity: bool = False,
+    require_complete_vdj: bool = False,
 ) -> dict[str, Sequence]:
     """Pick the modal CDR3 or, for trees, modal usable nucleotide variant.
 
@@ -139,7 +159,11 @@ def choose_representatives(
     """
     grouped: dict[str, list[Sequence]] = defaultdict(list)
     for seq in sequences:
-        if seq.id in clonotype_by_id and (not require_tree_nt or seq.tree_nt):
+        if (
+            seq.id in clonotype_by_id
+            and (not require_tree_nt or seq.tree_nt)
+            and (not require_complete_vdj or seq.complete_vdj is True)
+        ):
             grouped[clonotype_by_id[seq.id]].append(seq)
     reps: dict[str, Sequence] = {}
     for clonotype, members in grouped.items():

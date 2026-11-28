@@ -23,13 +23,15 @@ def assign_clones(sequences: list[Sequence], config: CloneConfig) -> dict[str, s
 
 
 def _clone_ids(groups: list[list[Sequence]], prefix: str) -> dict[str, str]:
-    groups.sort(key=lambda group: (-sum(s.count for s in group), min(s.id for s in group)))
-    return {seq.id: f"{prefix}{i:06d}" for i, group in enumerate(groups, 1) for seq in group}
+    groups.sort(
+        key=lambda group: (-sum(s.count for s in group), min(s.id for s in group))
+    )
+    return {
+        seq.id: f"{prefix}{i:06d}" for i, group in enumerate(groups, 1) for seq in group
+    }
 
 
-def infer_clones(
-    sequences: list[Sequence], config: CloneConfig
-) -> CloneInference:
+def infer_clones(sequences: list[Sequence], config: CloneConfig) -> CloneInference:
     """Assign clones and report initial groups and rows moved in refinement."""
     blocks: dict[tuple[str, ...], list[Sequence]] = defaultdict(list)
     for seq in sequences:
@@ -67,7 +69,9 @@ def _vj_key(seq: Sequence, level: str) -> tuple[str, ...]:
     return ()
 
 
-def _l2_key(seq: Sequence, config: ClonotypeConfig) -> tuple[tuple[str, ...] | None, str]:
+def _l2_key(
+    seq: Sequence, config: ClonotypeConfig
+) -> tuple[tuple[str, ...] | None, str]:
     settings = config.l2
     d_optional = settings.d_allele == "when_applicable" and seq.locus in {"IGK", "IGL"}
     if not seq.d_allele and not d_optional:
@@ -110,18 +114,22 @@ def definition_evidence(
             return None, "incomplete_vdj"
         if config.l1.coverage == "require_confirmed" and seq.complete_vdj is not True:
             return None, "unconfirmed_vdj_coverage"
-        source = config.l1.nucleotide_source
-        nucleotide = {
-            "auto": seq.vdj_nt,
-            "alignment": seq.aligned_nt,
-            "coordinates": seq.coordinate_nt,
-        }[source]
+        nucleotide, _ = l1_nucleotide(seq, config)
         return ((nucleotide,), "") if nucleotide else (None, "missing_full_vdj_nt")
     if method == "L2":
         return _l2_key(seq, config)
     if method == "L3":
         return (*_vj_key(seq, config.l3.v_j_level), seq.cdr3_aa), ""
     return (seq.v_gene,), ""
+
+
+def l1_nucleotide(seq: Sequence, config: ClonotypeConfig) -> tuple[str, str]:
+    source = config.l1.nucleotide_source
+    if source == "auto":
+        return seq.vdj_nt, seq.vdj_source
+    if source == "alignment":
+        return seq.aligned_nt, source
+    return seq.coordinate_nt, source
 
 
 def definition_key(
@@ -158,9 +166,13 @@ def assign_clonotypes(
             by_cdr3 = defaultdict(list)
             for seq in block:
                 by_cdr3[seq.cdr3_aa].append(seq)
-            for component in all_pairs_partition(set(by_cdr3), config.threshold, config.metric):
+            for component in all_pairs_partition(
+                set(by_cdr3), config.threshold, config.metric
+            ):
                 groups.append([seq for cdr3 in component for seq in by_cdr3[cdr3]])
-        groups.sort(key=lambda group: (-sum(s.count for s in group), min(s.id for s in group)))
+        groups.sort(
+            key=lambda group: (-sum(s.count for s in group), min(s.id for s in group))
+        )
         for i, group in enumerate(groups, 1):
             for seq in group:
                 result[seq.id] = f"{clone}_T{i:04d}"

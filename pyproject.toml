@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clonodefs"
-version = "1.1.0"
+version = "1.2.0"
 description = "Definition-aware B-cell repertoire analysis"
 requires-python = ">=3.11"
 dependencies = ["Levenshtein>=0.25,<1"]
