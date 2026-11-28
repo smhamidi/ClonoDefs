@@ -36,7 +36,8 @@ if [ ! -x "$uv" ]; then
         curl --fail --silent --show-error --location --retry 2 \
             --connect-timeout 15 --max-time 240 --output "$archive" "$url"
     elif command -v wget >/dev/null 2>&1; then
-        wget -nv --timeout=60 --tries=3 -O "$archive" "$url"
+        wget -nv --timeout=60 --tries=3 --hsts-file="$local_setup/wget-hsts" \
+            -O "$archive" "$url"
     else
         echo 'First-time setup needs curl or wget to download the environment tools.' >&2
         exit 2
