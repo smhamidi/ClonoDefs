@@ -2,7 +2,7 @@
 
 Choose one TOML file per run. Use the commented example as a starting configuration. `input.path` is required and is resolved relative to the TOML file unless it is absolute. Omitted settings use the defaults below. Similarity thresholds are fractions in `(0, 1]` and include the boundary, so `0.85` means at least 85%. [Example configuration](../config/analysis.toml)
 
-Run `clonodefs validate path/to/analysis.toml` to check the settings, read the input, and count rows eligible for clone assignment and for the chosen preset. Run `clonodefs run path/to/analysis.toml --output results/my-run` to create the results in a new directory. A relative output path starts at your current working directory. Add `--quiet` to suppress progress messages and keep the final result and errors.
+Pass `validate path/to/analysis.toml` to the project launcher to check the settings, read the input, and count rows eligible for clone assignment and for the chosen preset. Pass `run path/to/analysis.toml --output results/my-run` to create results in a new directory. A relative output path starts at your current working directory. Add `--quiet` to suppress analysis progress messages and keep the final result and errors. The installed `clonodefs` CLI also accepts these commands. [Launch commands](../README.md#run-the-included-example)
 
 ## Input
 
@@ -101,7 +101,7 @@ The optional `root_method` under `[tree]` takes precedence over `[root].method` 
 | `require_complete_vdj` | `true` | Require a true `complete_vdj` annotation for tree representatives. When `false`, records with unconfirmed coverage can qualify. |
 | `alignment` | `"muscle"` | Produce a MUSCLE multiple alignment, or use `"pairwise"` for built-in comparisons. |
 | `distance_metric` | `"hamming"` | Count differing positions, or use `"levenshtein"` to count substitutions, insertions, and deletions in the ungapped sequences. |
-| `muscle_executable` | `"muscle"` | Command on `PATH` or an absolute executable path. |
+| `muscle_executable` | `"muscle"` | Use the local MUSCLE 5 when installed for the default settings, then look for a command on `PATH`. An absolute path selects a specific executable. |
 | `muscle_version` | `5` | Use `5` or `3` to match the installed MUSCLE command-line interface. |
 | `muscle_timeout_seconds` | `120` | Maximum seconds for each MUSCLE invocation. |
 
@@ -113,4 +113,4 @@ alignment = "pairwise"
 distance_metric = "levenshtein"
 ```
 
-For MUSCLE trees, set the executable and major version to match your installation. If a tree is skipped, the reason appears in `run_report.md` and the relevant clonotype entries in `tree_status.tsv`. [Output guide](OUTPUTS.md)
+The launcher installs MUSCLE 5.3 when trees are enabled, `top_clones` is positive, and the default MUSCLE alignment settings are selected. For a custom executable, set its path and major version. Direct use of the `clonodefs` CLI looks for an executable already installed. If a tree is skipped, the reason appears in `run_report.md` and the relevant clonotype entries in `tree_status.tsv`. [Local MUSCLE setup](../README.md#include-sequence-distance-trees) · [Output guide](OUTPUTS.md)

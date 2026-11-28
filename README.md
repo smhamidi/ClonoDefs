@@ -4,17 +4,23 @@ ClonoDefs groups annotated B-cell receptor rearrangements into clones and clonot
 
 ## Run the included example
 
-Use Python 3.11 or newer. From the repository root, create an environment, install ClonoDefs, and run the bundled 1,000-row example.
+Open the project folder in your terminal. Use the command for your operating system to run the bundled 1,000-row example.
+
+### macOS and Linux
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-clonodefs validate config/analysis.toml
-clonodefs run config/analysis.toml --output results/example
+sh ./run-clonodefs.sh run config/analysis.toml --output results/example
 ```
 
-`validate` checks the settings and reports input and preset eligibility without creating results. `run` creates a new results directory. Choose a different `--output` path for each run.
+### Windows PowerShell
+
+```powershell
+.\run-clonodefs.cmd run config/analysis.toml --output results/example
+```
+
+The first run needs an internet connection. The launcher installs Python, the Python packages, and MUSCLE 5.3 for the default tree settings. It keeps them in the project's `.clonodefs/` folder and reuses them for later runs. Setup needs write access to that folder and requires no administrator permissions or system `PATH` changes.
+
+The launchers support macOS and Linux on Intel/AMD and ARM64, and 64-bit Intel/AMD Windows 10 or 11. Linux setup uses `curl` or `wget`. Use a new `--output` path for each run.
 
 ## Analyze your data
 
@@ -38,7 +44,23 @@ The included example selects L3. The `[clone]` settings control clone grouping f
 
 ### Include sequence distance trees
 
-Tree generation is enabled in the example configuration. It uses MUSCLE 5 when available. You can configure MUSCLE 3, use the built-in pairwise method, or disable trees. Clone and clonotype tables are available when a tree is skipped, and the report gives the reason. See the [tree settings](docs/CONFIGURATION.md#root-and-tree) and [tree methods](docs/SCIENCE.md#sequence-distance-trees).
+Tree generation is enabled in the example configuration. MUSCLE aligns the representative nucleotide sequences in a clone before ClonoDefs builds the tree. The launcher installs MUSCLE automatically when you run an analysis with the default tree settings.
+
+You can install the local tools before running an analysis.
+
+| Operating system | Setup command |
+| --- | --- |
+| macOS | `sh ./run-clonodefs.sh setup` |
+| Linux | `sh ./run-clonodefs.sh setup` |
+| Windows | `.\run-clonodefs.cmd setup` |
+
+The launcher verifies the download checksums and keeps the required runtime files with MUSCLE. Linux x86-64 and Windows use the MUSCLE release builds. macOS and Linux ARM64 use Bioconda builds. [MUSCLE 5.3 release](https://github.com/rcedgar/muscle/releases/tag/v5.3) · [Bioconda MUSCLE package](https://bioconda.github.io/recipes/muscle/README.html)
+
+For a MUSCLE installation you already use, set `tree.muscle_executable` to its absolute path and `tree.muscle_version` to the matching major version. You can also select the built-in pairwise method or disable trees. The run report explains any tree skipped during analysis. [Tree settings](docs/CONFIGURATION.md#root-and-tree) · [Tree methods](docs/SCIENCE.md#sequence-distance-trees)
+
+### Check input eligibility
+
+Use `validate config/analysis.toml` in place of `run config/analysis.toml --output ...` in the launcher command. It checks the input and settings and reports how many rows are eligible for the selected definition.
 
 ## Read your results
 

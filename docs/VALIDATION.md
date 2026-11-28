@@ -1,6 +1,6 @@
 # Verify your installation
 
-Use Python 3.11 or newer and run these commands from the repository root in your Python environment.
+To run the automated tests, use Python 3.11 or newer in a virtual environment and run these commands from the repository root.
 
 ```bash
 python -m pip install -e '.[test]'
@@ -11,12 +11,9 @@ The included tests cover the five preset rules, clone grouping and refinement, i
 
 ## Run the bundled example
 
-```bash
-clonodefs validate config/analysis.toml
-clonodefs run config/analysis.toml --output results/example-check
-```
+Use the launcher for your operating system with `run config/analysis.toml --output results/example-check`. [Launch commands](../README.md#run-the-included-example)
 
-The bundled configuration selects L3 and requires four observations per exact nucleotide sequence. The report should show 1,000 input rows, with 301 assigned to one clone and two clonotypes. The remaining 699 fall below the abundance minimum and are exported in `unassigned.tsv`. Together, the clone export and `unassigned.tsv` contain all 1,000 rows. Tree availability depends on the installed alignment tool.
+The bundled configuration selects L3 and requires four observations per exact nucleotide sequence. The report should show 1,000 input rows, with 301 assigned to one clone and two clonotypes. The remaining 699 fall below the abundance minimum and are exported in `unassigned.tsv`. Together, the clone export and `unassigned.tsv` contain all 1,000 rows. The launcher installs MUSCLE for this run, which should write one tree and its multiple sequence alignment in `trees/`.
 
 ## Check all five presets
 
@@ -34,7 +31,7 @@ definition = "L1"
 enabled = false
 ```
 
-Run `clonodefs run config/check.toml --output results/check-l1`. Repeat for L2 through L5 by setting `definition` and choosing a new output path each time. The expected counts below use the default settings for each definition.
+Use the launcher with `run config/check.toml --output results/check-l1`. Repeat for L2 through L5 by setting `definition` and choosing a new output path each time. The expected counts below use the default settings for each definition.
 
 | Preset | Rows in clones | Rows in clonotypes | Clones | Clonotypes |
 | --- | ---: | ---: | ---: | ---: |
