@@ -2,6 +2,8 @@
 
 ClonoDefs groups annotated B-cell receptor rearrangements into clones and clonotypes. It reads AIRR rearrangement tables, including IMGT/HighV-QUEST exports. A **clone** groups rearrangements by their V and J calls and CDR3 amino acid similarity. A **clonotype** is a group within a clone formed by one of five definitions. The results account for every input row, including rows that receive no assignment.
 
+See the project background and validation summary in the [ClonoDefs portfolio write-up](https://smhamidi.com/projects/clonodefs).
+
 ## Run the included example
 
 Open the project folder in your terminal. Use the command for your operating system to run the bundled 1,000-row example.
